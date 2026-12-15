@@ -8,6 +8,7 @@ import android.net.Uri
 import android.database.Cursor
 import android.provider.OpenableColumns
 import android.graphics.Color
+import android.media.MediaPlayer
 import android.view.Gravity
 import android.widget.*
 
@@ -21,9 +22,14 @@ class MainActivity : Activity() {
 
     private lateinit var preview: FrameLayout
     private lateinit var videoTrack: LinearLayout
+    private lateinit var audioTrack: LinearLayout
 
     private val PICK_MEDIA_REQUEST = 100
+    private val PICK_AUDIO_REQUEST = 101
+
     private var clipCount = 0
+    private var mediaPlayer: MediaPlayer? = null
+    private var audioButton: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +66,14 @@ class MainActivity : Activity() {
         startActivityForResult(intent, PICK_MEDIA_REQUEST)
     }
 
+    private fun addMusic() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+        }
+        startActivityForResult(intent, PICK_AUDIO_REQUEST)
+    }
+
     @Deprecated("Deprecated in Android, but supported")
     override fun onActivityResult(
         requestCode: Int,
@@ -68,34 +82,34 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == PICK_MEDIA_REQUEST &&
-            resultCode == RESULT_OK
-        ) {
-            val mediaUri = data?.data
-            if (mediaUri != null) {
-                showMedia(mediaUri)
-            }
+        if (resultCode != RESULT_OK) return
+
+        val uri = data?.data ?: return
+
+        when (requestCode) {
+            PICK_MEDIA_REQUEST -> showMedia(uri)
+            PICK_AUDIO_REQUEST -> showMusic(uri)
         }
     }
 
     private fun getMediaName(uri: Uri): String {
         var name = "Media clip"
+
         val cursor: Cursor? = contentResolver.query(
-            uri,
-            null,
-            null,
-            null,
-            null
+            uri, null, null, null, null
         )
 
         cursor?.use {
             if (it.moveToFirst()) {
-                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val index = it.getColumnIndex(
+                    OpenableColumns.DISPLAY_NAME
+                )
                 if (index >= 0) {
                     name = it.getString(index) ?: name
                 }
             }
         }
+
         return name
     }
 
@@ -137,34 +151,127 @@ class MainActivity : Activity() {
             return
         }
 
-        addTimelineClip(mediaName)
-
-        Toast.makeText(
-            this,
-            "Clip added to timeline!",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    private fun addTimelineClip(name: String) {
         clipCount++
 
         val clip = makeText(
-            "▶  $clipCount. $name",
+            "▶  $clipCount. $mediaName",
             12f,
             white,
             true
         )
-
         clip.setBackgroundColor(red)
 
-        val params = LinearLayout.LayoutParams(
-            -2,
-            -2
-        )
+        val params = LinearLayout.LayoutParams(-2, -2)
         params.setMargins(5, 5, 5, 5)
 
         videoTrack.addView(clip, params)
+
+        Toast.makeText(
+            this,
+            "Video clip added!",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun showMusic(uri: Uri) {
+        val musicName = getMediaName(uri)
+
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = null
+
+            audioTrack.removeAllViews()
+
+            val musicClip = makeText(
+                "♫  $musicName",
+                12f,
+                white,
+                true
+            )
+            musicClip.setBackgroundColor(red)
+
+            val params = LinearLayout.LayoutParams(-2, -2)
+            params.setMargins(5, 5, 5, 5)
+
+            audioTrack.addView(musicClip, params)
+
+            audioButton = makeText(
+                "▶  PLAY MUSIC",
+                14f,
+                white,
+                true
+            )
+
+            audioButton?.setBackgroundColor(panel)
+
+            audioButton?.setOnClickListener {
+                toggleMusic()
+            }
+
+            audioTrack.addView(audioButton)
+
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(this@MainActivity, uri)
+
+                setOnPreparedListener {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Music ready!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    it.start()
+                    audioButton?.text = "Ⅱ  PAUSE MUSIC"
+                }
+
+                setOnCompletionListener {
+                    audioButton?.text = "▶  PLAY MUSIC"
+                }
+
+                setOnErrorListener { _, _, _ ->
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Could not play this music file",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    true
+                }
+
+                prepareAsync()
+            }
+
+            Toast.makeText(
+                this,
+                "Music added to audio track!",
+                Toast.LENGTH_SHORT
+            ).show()
+
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Unable to load music",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun toggleMusic() {
+        val player = mediaPlayer ?: return
+
+        try {
+            if (player.isPlaying) {
+                player.pause()
+                audioButton?.text = "▶  PLAY MUSIC"
+            } else {
+                player.start()
+                audioButton?.text = "Ⅱ  PAUSE MUSIC"
+            }
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Music is not ready yet",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun showEditor() {
@@ -183,10 +290,12 @@ class MainActivity : Activity() {
             makeText("EXIT 7", 23f, red, true),
             LinearLayout.LayoutParams(0, -2, 1f)
         )
+
         header.addView(makeText("AI STUDIO", 17f, white, true))
         header.addView(makeText("⚙", 24f, white))
 
         root.addView(header)
+
         root.addView(
             makeText("MY MUSIC VIDEO PROJECT", 13f, gray, true)
         )
@@ -236,9 +345,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        val trackScroll = HorizontalScrollView(this)
-        trackScroll.addView(videoTrack)
-        timeline.addView(trackScroll)
+        val videoScroll = HorizontalScrollView(this)
+        videoScroll.addView(videoTrack)
+        timeline.addView(videoScroll)
 
         val addVideo = makeText(
             "＋  ADD VIDEO OR PHOTO",
@@ -246,15 +355,33 @@ class MainActivity : Activity() {
             white,
             true
         )
+
         addVideo.setOnClickListener {
             addMedia()
         }
+
         timeline.addView(addVideo)
 
         timeline.addView(makeText("AUDIO TRACK", 11f, gray))
-        timeline.addView(
-            makeText("＋  ADD MUSIC OR SOUND", 14f, red, true)
+
+        audioTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        timeline.addView(audioTrack)
+
+        val addAudio = makeText(
+            "＋  ADD MUSIC OR SOUND",
+            14f,
+            red,
+            true
         )
+
+        addAudio.setOnClickListener {
+            addMusic()
+        }
+
+        timeline.addView(addAudio)
 
         root.addView(
             timeline,
@@ -266,6 +393,7 @@ class MainActivity : Activity() {
         )
 
         val toolsScroll = HorizontalScrollView(this)
+
         val toolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -288,6 +416,7 @@ class MainActivity : Activity() {
 
             val params = LinearLayout.LayoutParams(-2, -2)
             params.setMargins(4, 4, 4, 4)
+
             toolsRow.addView(tool, params)
         }
 
@@ -304,5 +433,11 @@ class MainActivity : Activity() {
         )
 
         setContentView(root)
+    }
+
+    override fun onDestroy() {
+        mediaPlayer?.release()
+        mediaPlayer = null
+        super.onDestroy()
     }
 }
