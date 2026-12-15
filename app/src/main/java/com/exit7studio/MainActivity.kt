@@ -1,4 +1,3 @@
-Kotlin
 
 package com.exit7studio
 
