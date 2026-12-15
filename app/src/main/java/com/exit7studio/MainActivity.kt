@@ -45,6 +45,7 @@ class MainActivity : Activity() {
 
     private lateinit var videoPlayButton: Button
     private lateinit var musicPlayButton: Button
+    private lateinit var projectPlayButton: Button
     private lateinit var playbackBar: SeekBar
     private lateinit var positionLabel: TextView
 
@@ -91,9 +92,19 @@ class MainActivity : Activity() {
                     val position = player.currentPosition.toLong()
 
                     if (position >= clip.trimEndMs) {
+
                         player.pause()
                         player.seekTo(clip.trimEndMs.toInt())
+
+                        musicPlayer?.let {
+                            if (it.isPlaying) {
+                                it.pause()
+                            }
+                        }
+
                         videoPlayButton.text = "PLAY VIDEO"
+                        musicPlayButton.text = "PLAY MUSIC"
+                        projectPlayButton.text = "PLAY PROJECT"
                     }
 
                     val range = (clip.trimEndMs -
@@ -374,6 +385,17 @@ class MainActivity : Activity() {
 
         root.addView(
             musicPlayButton,
+            LinearLayout.LayoutParams(-1, dp(48))
+        )
+
+        projectPlayButton = makeButton("PLAY PROJECT")
+
+        projectPlayButton.setOnClickListener {
+            toggleProjectPlayback()
+        }
+
+        root.addView(
+            projectPlayButton,
             LinearLayout.LayoutParams(-1, dp(48))
         )
 
@@ -675,6 +697,7 @@ class MainActivity : Activity() {
 
             clipInfo.text = "No clip selected"
             videoPlayButton.text = "PLAY VIDEO"
+            projectPlayButton.text = "PLAY PROJECT"
             playbackBar.progress = 0
             positionLabel.text = "0s / 0s"
 
@@ -690,6 +713,9 @@ class MainActivity : Activity() {
 
         previewMessage.visibility = View.GONE
         playbackBar.progress = 0
+
+        videoPlayButton.text = "PLAY VIDEO"
+        projectPlayButton.text = "PLAY PROJECT"
 
         if (clip.isVideo) {
 
@@ -738,7 +764,16 @@ class MainActivity : Activity() {
 
                 player.setOnCompletionListener {
 
+                    musicPlayer?.let {
+                        if (it.isPlaying) {
+                            it.pause()
+                        }
+                    }
+
                     videoPlayButton.text = "PLAY VIDEO"
+                    musicPlayButton.text = "PLAY MUSIC"
+                    projectPlayButton.text = "PLAY PROJECT"
+
                     waveformView.clearWaveform()
                 }
 
@@ -748,6 +783,7 @@ class MainActivity : Activity() {
                     releaseVisualizer()
                     toast("Unable to play video")
                     videoPlayButton.text = "PLAY VIDEO"
+                    projectPlayButton.text = "PLAY PROJECT"
 
                     true
                 }
@@ -760,6 +796,7 @@ class MainActivity : Activity() {
                 releaseVideoPlayer()
                 toast("Unable to load video")
                 videoPlayButton.text = "PLAY VIDEO"
+                projectPlayButton.text = "PLAY PROJECT"
             }
 
         } else {
@@ -1001,6 +1038,81 @@ class MainActivity : Activity() {
 
         } catch (_: Exception) {
             toast("Music playback error")
+        }
+    }
+
+    private fun toggleProjectPlayback() {
+
+        if (selectedClipIndex !in clips.indices) {
+            toast("Select a video first")
+            return
+        }
+
+        val clip = clips[selectedClipIndex]
+
+        if (!clip.isVideo) {
+            toast("Select a video clip")
+            return
+        }
+
+        val video = videoPlayer
+
+        if (video == null || !videoPrepared) {
+            toast("Video is still loading")
+            return
+        }
+
+        val music = musicPlayer
+
+        if (music != null && !musicPrepared) {
+            toast("Music is still loading")
+            return
+        }
+
+        try {
+
+            if (video.isPlaying) {
+
+                video.pause()
+
+                if (music != null && music.isPlaying) {
+                    music.pause()
+                }
+
+                videoPlayButton.text = "PLAY VIDEO"
+                musicPlayButton.text = "PLAY MUSIC"
+                projectPlayButton.text = "PLAY PROJECT"
+
+            } else {
+
+                if (video.currentPosition < clip.trimStartMs ||
+                    video.currentPosition >= clip.trimEndMs
+                ) {
+                    video.seekTo(clip.trimStartMs.toInt())
+                }
+
+                if (music != null) {
+
+                    if (music.isPlaying) {
+                        music.pause()
+                    }
+
+                    music.seekTo(0)
+                    music.start()
+
+                    musicPlayButton.text = "PAUSE MUSIC"
+                }
+
+                video.start()
+
+                videoPlayButton.text = "PAUSE VIDEO"
+                projectPlayButton.text = "PAUSE PROJECT"
+
+                requestAudioPermissionAndStartVisualizer(video)
+            }
+
+        } catch (_: Exception) {
+            toast("Project playback error")
         }
     }
 
