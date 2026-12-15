@@ -1,69 +1,186 @@
-
 package com.exit7studio
 
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
-import android.database.Cursor
-import android.provider.OpenableColumns
 import android.graphics.Color
-import android.media.MediaPlayer
 import android.view.Gravity
+import android.view.View
 import android.widget.*
+import android.media.MediaPlayer
+import android.media.MediaMetadataRetriever
+import android.provider.OpenableColumns
 
 class MainActivity : Activity() {
 
-    private val bgColor = Color.rgb(12, 12, 12)
-    private val panel = Color.rgb(28, 28, 28)
-    private val red = Color.rgb(235, 25, 35)
-    private val white = Color.WHITE
-    private val gray = Color.LTGRAY
+    private data class Clip(
+        val name: String,
+        val uri: Uri,
+        val durationMs: Long,
+        val trimStartMs: Long = 0L,
+        val trimEndMs: Long = durationMs,
+        val partLabel: String = ""
+    )
+
+    private val clips = mutableListOf<Clip>()
+    private var selectedClip = -1
+    private var mediaPlayer: MediaPlayer? = null
+    private var musicPlaying = false
 
     private lateinit var preview: FrameLayout
     private lateinit var videoTrack: LinearLayout
     private lateinit var audioTrack: LinearLayout
     private lateinit var clipInfo: TextView
+    private lateinit var musicInfo: TextView
+    private lateinit var playButton: Button
 
-    private val PICK_MEDIA_REQUEST = 100
-    private val PICK_AUDIO_REQUEST = 101
+    private val bgColor = Color.rgb(15, 15, 15)
+    private val redColor = Color.rgb(220, 20, 40)
 
-    private data class Clip(
-        val name: String,
-        val uri: Uri,
-        val part: String = ""
-    )
-
-    private val clips = mutableListOf<Clip>()
-    private var selectedClip = -1
-
-    private var mediaPlayer: MediaPlayer? = null
-    private var audioButton: TextView? = null
+    companion object {
+        private const val PICK_MEDIA_REQUEST = 100
+        private const val PICK_AUDIO_REQUEST = 101
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bgColor
-        window.navigationBarColor = bgColor
-        showEditor()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgColor)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+
+        val title = TextView(this).apply {
+            text = "EXIT 7 AI STUDIO"
+            textSize = 25f
+            setTextColor(redColor)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(12))
+        }
+        root.addView(title)
+
+        preview = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+
+        val previewLabel = TextView(this).apply {
+            text = "VIDEO PREVIEW"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        preview.addView(previewLabel)
+
+        root.addView(
+            preview,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(210)
+            )
+        )
+
+        root.addView(makeButton("ADD PHOTO / VIDEO") {
+            pickMedia()
+        })
+
+        root.addView(makeButton("ADD MUSIC") {
+            pickAudio()
+        })
+
+        val timelineTitle = makeLabel("VIDEO TRACK")
+        root.addView(timelineTitle)
+
+        val videoScroll = HorizontalScrollView(this)
+        videoTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        videoScroll.addView(videoTrack)
+        root.addView(videoScroll)
+
+        clipInfo = makeLabel("Select a clip to edit")
+        root.addView(clipInfo)
+
+        root.addView(makeButton("SPLIT CLIP") {
+            splitClip()
+        })
+
+        root.addView(makeButton("DELETE CLIP") {
+            deleteClip()
+        })
+
+        root.addView(makeLabel("TRIM CONTROLS"))
+
+        root.addView(makeButton("MOVE START EARLIER 1 SEC") {
+            trimStartEarlier()
+        })
+
+        root.addView(makeButton("MOVE START LATER 1 SEC") {
+            trimStartLater()
+        })
+
+        root.addView(makeButton("MOVE END EARLIER 1 SEC") {
+            trimEndEarlier()
+        })
+
+        root.addView(makeButton("MOVE END LATER 1 SEC") {
+            trimEndLater()
+        })
+
+        root.addView(makeLabel("AUDIO TRACK"))
+
+        audioTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        root.addView(audioTrack)
+
+        musicInfo = makeLabel("No music selected")
+        root.addView(musicInfo)
+
+        playButton = makeButton("PLAY MUSIC") {
+            toggleMusic()
+        }
+        root.addView(playButton)
+
+        val scrollView = ScrollView(this)
+        scrollView.addView(root)
+        setContentView(scrollView)
     }
 
-    private fun makeText(
-        value: String,
-        size: Float,
-        color: Int,
-        bold: Boolean = false
-    ): TextView {
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun makeLabel(textValue: String): TextView {
         return TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(color)
-            gravity = Gravity.CENTER
-            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(10, 12, 10, 12)
+            text = textValue
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(10), 0, dp(8))
         }
     }
 
-    private fun addMedia() {
+    private fun makeButton(
+        textValue: String,
+        action: () -> Unit
+    ): Button {
+        return Button(this).apply {
+            text = textValue
+            setTextColor(Color.WHITE)
+            setBackgroundColor(redColor)
+            setOnClickListener { action() }
+
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            )
+            params.setMargins(0, dp(4), 0, dp(4))
+            layoutParams = params
+        }
+    }
+
+    private fun pickMedia() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -71,19 +188,26 @@ class MainActivity : Activity() {
                 Intent.EXTRA_MIME_TYPES,
                 arrayOf("image/*", "video/*")
             )
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
         }
         startActivityForResult(intent, PICK_MEDIA_REQUEST)
     }
 
-    private fun addMusic() {
+    private fun pickAudio() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "audio/*"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
         }
         startActivityForResult(intent, PICK_AUDIO_REQUEST)
     }
 
-    @Deprecated("Deprecated in Android, but supported")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -95,6 +219,14 @@ class MainActivity : Activity() {
 
         val uri = data?.data ?: return
 
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
+
         when (requestCode) {
             PICK_MEDIA_REQUEST -> showMedia(uri)
             PICK_AUDIO_REQUEST -> showMusic(uri)
@@ -102,10 +234,14 @@ class MainActivity : Activity() {
     }
 
     private fun getMediaName(uri: Uri): String {
-        var name = "Media clip"
+        var name = "Media Clip"
 
-        val cursor: Cursor? = contentResolver.query(
-            uri, null, null, null, null
+        val cursor = contentResolver.query(
+            uri,
+            null,
+            null,
+            null,
+            null
         )
 
         cursor?.use {
@@ -122,447 +258,325 @@ class MainActivity : Activity() {
         return name
     }
 
-    private fun showMedia(uri: Uri) {
-        val mimeType = contentResolver.getType(uri)
-        val mediaName = getMediaName(uri)
+    private fun getMediaDuration(uri: Uri): Long {
+        return try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(this, uri)
 
+            val duration = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull() ?: 5000L
+
+            retriever.release()
+            duration.coerceAtLeast(1000L)
+        } catch (_: Exception) {
+            5000L
+        }
+    }
+
+    private fun showMedia(uri: Uri) {
         preview.removeAllViews()
 
-        if (mimeType?.startsWith("video/") == true) {
+        val mimeType = contentResolver.getType(uri) ?: ""
+
+        if (mimeType.startsWith("video/")) {
             val video = VideoView(this)
             video.setVideoURI(uri)
-
-            val controller = MediaController(this)
-            controller.setAnchorView(video)
-            video.setMediaController(controller)
-
             preview.addView(
                 video,
-                FrameLayout.LayoutParams(-1, -1)
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
             )
-            video.start()
-
-        } else if (mimeType?.startsWith("image/") == true) {
+            video.setOnPreparedListener {
+                it.isLooping = true
+                video.start()
+            }
+        } else {
             val image = ImageView(this)
             image.setImageURI(uri)
             image.scaleType = ImageView.ScaleType.FIT_CENTER
 
             preview.addView(
                 image,
-                FrameLayout.LayoutParams(-1, -1)
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
             )
-        } else {
-            Toast.makeText(
-                this,
-                "Unsupported media type",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
         }
 
-        clips.add(Clip(mediaName, uri))
+        val name = getMediaName(uri)
+        val duration = if (mimeType.startsWith("image/")) {
+            5000L
+        } else {
+            getMediaDuration(uri)
+        }
+
+        clips.add(
+            Clip(
+                name = name,
+                uri = uri,
+                durationMs = duration
+            )
+        )
+
         selectedClip = clips.lastIndex
         renderVideoTrack()
-
-        Toast.makeText(
-            this,
-            "Clip added!",
-            Toast.LENGTH_SHORT
-        ).show()
+        updateClipInfo()
     }
 
     private fun renderVideoTrack() {
         videoTrack.removeAllViews()
 
-        for (i in clips.indices) {
-            val clip = clips[i]
+        clips.forEachIndexed { index, clip ->
+            val tile = TextView(this).apply {
+                text = clip.name +
+                    clip.partLabel +
+                    "\n" +
+                    formatTime(clip.trimEndMs - clip.trimStartMs)
 
-            val label = if (clip.part.isEmpty()) {
-                clip.name
-            } else {
-                "${clip.name} ${clip.part}"
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+
+                setBackgroundColor(
+                    if (index == selectedClip) {
+                        redColor
+                    } else {
+                        Color.DKGRAY
+                    }
+                )
+
+                setOnClickListener {
+                    selectedClip = index
+                    renderVideoTrack()
+                    updateClipInfo()
+                }
             }
-
-            val tile = makeText(
-                "▶  $label",
-                12f,
-                white,
-                true
-            )
-
-            tile.setBackgroundColor(
-                if (i == selectedClip) red else panel
-            )
 
             val params = LinearLayout.LayoutParams(
-                -2,
-                -2
+                dp(130),
+                dp(65)
             )
-            params.setMargins(5, 5, 5, 5)
-
-            tile.setOnClickListener {
-                selectedClip = i
-                renderVideoTrack()
-                clipInfo.text = "Selected: $label"
-            }
-
+            params.setMargins(0, 0, dp(6), 0)
             videoTrack.addView(tile, params)
         }
+    }
 
-        if (clips.isEmpty()) {
-            clipInfo.text = "No clip selected"
+    private fun updateClipInfo() {
+        if (selectedClip !in clips.indices) {
+            clipInfo.text = "Select a clip to edit"
+            return
+        }
+
+        val clip = clips[selectedClip]
+
+        clipInfo.text =
+            "SELECTED: ${clip.name}${clip.partLabel}\n" +
+            "START: ${formatTime(clip.trimStartMs)}   " +
+            "END: ${formatTime(clip.trimEndMs)}\n" +
+            "LENGTH: ${formatTime(clip.trimEndMs - clip.trimStartMs)}"
+    }
+
+    private fun formatTime(ms: Long): String {
+        val seconds = ms / 1000
+        return "${seconds / 60}:${String.format("%02d", seconds % 60)}"
+    }
+
+    private fun updateSelectedClip(updated: Clip) {
+        if (selectedClip !in clips.indices) return
+
+        clips[selectedClip] = updated
+        renderVideoTrack()
+        updateClipInfo()
+    }
+
+    private fun trimStartEarlier() {
+        if (selectedClip !in clips.indices) return
+
+        val clip = clips[selectedClip]
+
+        if (clip.trimStartMs > 0L) {
+            updateSelectedClip(
+                clip.copy(
+                    trimStartMs = (clip.trimStartMs - 1000L).coerceAtLeast(0L)
+                )
+            )
+        }
+    }
+
+    private fun trimStartLater() {
+        if (selectedClip !in clips.indices) return
+
+        val clip = clips[selectedClip]
+
+        if (clip.trimStartMs + 1000L < clip.trimEndMs) {
+            updateSelectedClip(
+                clip.copy(
+                    trimStartMs = clip.trimStartMs + 1000L
+                )
+            )
+        }
+    }
+
+    private fun trimEndEarlier() {
+        if (selectedClip !in clips.indices) return
+
+        val clip = clips[selectedClip]
+
+        if (clip.trimEndMs - 1000L > clip.trimStartMs) {
+            updateSelectedClip(
+                clip.copy(
+                    trimEndMs = clip.trimEndMs - 1000L
+                )
+            )
+        }
+    }
+
+    private fun trimEndLater() {
+        if (selectedClip !in clips.indices) return
+
+        val clip = clips[selectedClip]
+
+        if (clip.trimEndMs < clip.durationMs) {
+            updateSelectedClip(
+                clip.copy(
+                    trimEndMs = (clip.trimEndMs + 1000L)
+                        .coerceAtMost(clip.durationMs)
+                )
+            )
         }
     }
 
     private fun splitClip() {
-        if (selectedClip < 0 || selectedClip >= clips.size) {
-            Toast.makeText(
-                this,
-                "Select a clip first",
-                Toast.LENGTH_SHORT
-            ).show()
+        if (selectedClip !in clips.indices) {
+            Toast.makeText(this, "Select a clip first", Toast.LENGTH_SHORT).show()
             return
         }
 
         val original = clips[selectedClip]
+        val midpoint = original.trimStartMs +
+            (original.trimEndMs - original.trimStartMs) / 2
 
-        if (original.part.isNotEmpty()) {
-            Toast.makeText(
-                this,
-                "This clip is already split",
-                Toast.LENGTH_SHORT
-            ).show()
+        if (midpoint <= original.trimStartMs ||
+            midpoint >= original.trimEndMs
+        ) {
+            Toast.makeText(this, "Clip is too short to split", Toast.LENGTH_SHORT).show()
             return
         }
 
+        val firstPart = original.copy(
+            trimEndMs = midpoint,
+            partLabel = " (Part 1)"
+        )
+
+        val secondPart = original.copy(
+            trimStartMs = midpoint,
+            partLabel = " (Part 2)"
+        )
+
         clips.removeAt(selectedClip)
+        clips.add(selectedClip, secondPart)
+        clips.add(selectedClip, firstPart)
 
-        clips.add(
-            selectedClip,
-            Clip(original.name, original.uri, "(Part 2)")
-        )
-
-        clips.add(
-            selectedClip,
-            Clip(original.name, original.uri, "(Part 1)")
-        )
-
-        clipInfo.text = "Clip split into two timeline segments"
-
-        renderVideoTrack()
         selectedClip = selectedClip + 1
-        renderVideoTrack()
 
-        Toast.makeText(
-            this,
-            "Timeline clip split!",
-            Toast.LENGTH_SHORT
-        ).show()
+        renderVideoTrack()
+        updateClipInfo()
+
+        Toast.makeText(this, "Clip split!", Toast.LENGTH_SHORT).show()
     }
 
     private fun deleteClip() {
-        if (selectedClip < 0 || selectedClip >= clips.size) {
-            Toast.makeText(
-                this,
-                "Select a clip first",
-                Toast.LENGTH_SHORT
-            ).show()
+        if (selectedClip !in clips.indices) {
+            Toast.makeText(this, "Select a clip first", Toast.LENGTH_SHORT).show()
             return
         }
 
         clips.removeAt(selectedClip)
-        selectedClip = -1
 
-        clipInfo.text = "Clip removed"
+        selectedClip = if (clips.isEmpty()) {
+            -1
+        } else {
+            (selectedClip - 1).coerceAtMost(clips.lastIndex)
+        }
+
         renderVideoTrack()
-
-        Toast.makeText(
-            this,
-            "Timeline clip removed",
-            Toast.LENGTH_SHORT
-        ).show()
+        updateClipInfo()
     }
 
     private fun showMusic(uri: Uri) {
-        val musicName = getMediaName(uri)
-
         try {
             mediaPlayer?.release()
-            mediaPlayer = null
-            audioTrack.removeAllViews()
+            mediaPlayer = MediaPlayer()
 
-            val musicClip = makeText(
-                "♫  $musicName",
-                12f,
-                white,
-                true
-            )
-            musicClip.setBackgroundColor(red)
+            mediaPlayer?.setDataSource(this, uri)
 
-            audioTrack.addView(musicClip)
+            mediaInfoUpdate(uri)
 
-            audioButton = makeText(
-                "▶  PLAY MUSIC",
-                14f,
-                white,
-                true
-            )
-
-            audioButton?.setBackgroundColor(panel)
-            audioButton?.setOnClickListener {
-                toggleMusic()
+            mediaPlayer?.setOnPreparedListener { player ->
+                player.start()
+                musicPlaying = true
+                playButton.text = "PAUSE MUSIC"
             }
 
-            audioTrack.addView(audioButton)
-
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(this@MainActivity, uri)
-
-                setOnPreparedListener {
-                    it.start()
-                    audioButton?.text = "Ⅱ  PAUSE MUSIC"
-                }
-
-                setOnCompletionListener {
-                    audioButton?.text = "▶  PLAY MUSIC"
-                }
-
-                prepareAsync()
+            mediaPlayer?.setOnCompletionListener {
+                musicPlaying = false
+                playButton.text = "PLAY MUSIC"
             }
 
-            Toast.makeText(
-                this,
-                "Music added!",
-                Toast.LENGTH_SHORT
-            ).show()
+            mediaPlayer?.prepareAsync()
 
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Unable to load music",
-                Toast.LENGTH_SHORT
-            ).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not load music", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun mediaInfoUpdate(uri: Uri) {
+        val name = getMediaName(uri)
+
+        musicInfo.text = "AUDIO: $name"
+
+        audioTrack.removeAllViews()
+
+        val musicTile = TextView(this).apply {
+            text = name
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.DKGRAY)
+        }
+
+        audioTrack.addView(
+            musicTile,
+            LinearLayout.LayoutParams(
+                dp(200),
+                dp(55)
+            )
+        )
     }
 
     private fun toggleMusic() {
-        val player = mediaPlayer ?: return
+        val player = mediaPlayer
 
-        try {
-            if (player.isPlaying) {
-                player.pause()
-                audioButton?.text = "▶  PLAY MUSIC"
-            } else {
-                player.start()
-                audioButton?.text = "Ⅱ  PAUSE MUSIC"
-            }
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Music is not ready",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    private fun showEditor() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgColor)
-            setPadding(12, 8, 12, 8)
+        if (player == null) {
+            Toast.makeText(this, "Add music first", Toast.LENGTH_SHORT).show()
+            return
         }
 
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        if (musicPlaying) {
+            player.pause()
+            musicPlaying = false
+            playButton.text = "PLAY MUSIC"
+        } else {
+            player.start()
+            musicPlaying = true
+            playButton.text = "PAUSE MUSIC"
         }
-
-        header.addView(
-            makeText("EXIT 7", 23f, red, true),
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-
-        header.addView(makeText("AI STUDIO", 17f, white, true))
-        header.addView(makeText("⚙", 24f, white))
-
-        root.addView(header)
-
-        root.addView(
-            makeText("MY MUSIC VIDEO PROJECT", 13f, gray, true)
-        )
-
-        preview = FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(35, 20, 20))
-        }
-
-        val placeholder = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-
-        placeholder.addView(makeText("▶", 48f, white))
-        placeholder.addView(
-            makeText("VIDEO PREVIEW", 16f, white, true)
-        )
-        placeholder.addView(
-            makeText("Your video will appear here", 12f, gray)
-        )
-
-        preview.addView(
-            placeholder,
-            FrameLayout.LayoutParams(-1, -1)
-        )
-
-        root.addView(
-            preview,
-            LinearLayout.LayoutParams(-1, 0, 2f).apply {
-                setMargins(0, 8, 0, 8)
-            }
-        )
-
-        root.addView(
-            makeText("TIMELINE", 14f, white, true)
-        )
-
-        val timeline = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
-            setPadding(5, 8, 5, 8)
-        }
-
-        timeline.addView(makeText("VIDEO TRACK", 11f, gray))
-
-        videoTrack = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val videoScroll = HorizontalScrollView(this)
-        videoScroll.addView(videoTrack)
-        timeline.addView(videoScroll)
-
-        clipInfo = makeText(
-            "No clip selected",
-            11f,
-            gray
-        )
-        timeline.addView(clipInfo)
-
-        val addVideo = makeText(
-            "＋ ADD VIDEO OR PHOTO",
-            14f,
-            white,
-            true
-        )
-        addVideo.setOnClickListener {
-            addMedia()
-        }
-        timeline.addView(addVideo)
-
-        val editButtons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val splitButton = makeText(
-            "✂ SPLIT CLIP",
-            13f,
-            white,
-            true
-        )
-        splitButton.setBackgroundColor(red)
-        splitButton.setOnClickListener {
-            splitClip()
-        }
-
-        val deleteButton = makeText(
-            "DELETE CLIP",
-            13f,
-            white,
-            true
-        )
-        deleteButton.setBackgroundColor(panel)
-        deleteButton.setOnClickListener {
-            deleteClip()
-        }
-
-        editButtons.addView(
-            splitButton,
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-
-        editButtons.addView(
-            deleteButton,
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-
-        timeline.addView(editButtons)
-
-        timeline.addView(makeText("AUDIO TRACK", 11f, gray))
-
-        audioTrack = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        timeline.addView(audioTrack)
-
-        val addAudio = makeText(
-            "＋ ADD MUSIC OR SOUND",
-            14f,
-            red,
-            true
-        )
-        addAudio.setOnClickListener {
-            addMusic()
-        }
-        timeline.addView(addAudio)
-
-        root.addView(
-            timeline,
-            LinearLayout.LayoutParams(-1, 0, 1f)
-        )
-
-        root.addView(
-            makeText("EDITING TOOLS", 13f, gray, true)
-        )
-
-        val toolsScroll = HorizontalScrollView(this)
-        val toolsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val toolNames = listOf(
-            "Add Media",
-            "AI Video",
-            "Audio",
-            "Text",
-            "Effects",
-            "Filters",
-            "Transitions",
-            "Captions",
-            "Export"
-        )
-
-        for (name in toolNames) {
-            val tool = makeText(name, 12f, white, true)
-            tool.setBackgroundColor(panel)
-
-            val params = LinearLayout.LayoutParams(-2, -2)
-            params.setMargins(4, 4, 4, 4)
-
-            toolsRow.addView(tool, params)
-        }
-
-        toolsScroll.addView(toolsRow)
-        root.addView(toolsScroll)
-
-        root.addView(
-            makeText(
-                "CREATE  •  EDIT  •  MAKE YOUR VIDEO",
-                11f,
-                red,
-                true
-            )
-        )
-
-        setContentView(root)
     }
 
     override fun onDestroy() {
