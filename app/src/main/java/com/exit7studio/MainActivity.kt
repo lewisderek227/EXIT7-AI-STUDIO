@@ -717,9 +717,16 @@ class MainActivity : Activity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    override fun onDestroy() {
+        override fun onDestroy() {
         handler.removeCallbacks(playbackUpdater)
 
         try {
             videoView.stopPlayback()
-            med
+            mediaPlayer?.release()
+            mediaPlayer = null
+        } catch (_: Exception) {
+        }
+
+        super.onDestroy()
+    }
+}
