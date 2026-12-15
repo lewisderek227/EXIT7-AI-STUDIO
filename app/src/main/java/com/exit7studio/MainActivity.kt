@@ -23,11 +23,20 @@ class MainActivity : Activity() {
     private lateinit var preview: FrameLayout
     private lateinit var videoTrack: LinearLayout
     private lateinit var audioTrack: LinearLayout
+    private lateinit var clipInfo: TextView
 
     private val PICK_MEDIA_REQUEST = 100
     private val PICK_AUDIO_REQUEST = 101
 
-    private var clipCount = 0
+    private data class Clip(
+        val name: String,
+        val uri: Uri,
+        val part: String = ""
+    )
+
+    private val clips = mutableListOf<Clip>()
+    private var selectedClip = -1
+
     private var mediaPlayer: MediaPlayer? = null
     private var audioButton: TextView? = null
 
@@ -151,24 +160,125 @@ class MainActivity : Activity() {
             return
         }
 
-        clipCount++
-
-        val clip = makeText(
-            "▶  $clipCount. $mediaName",
-            12f,
-            white,
-            true
-        )
-        clip.setBackgroundColor(red)
-
-        val params = LinearLayout.LayoutParams(-2, -2)
-        params.setMargins(5, 5, 5, 5)
-
-        videoTrack.addView(clip, params)
+        clips.add(Clip(mediaName, uri))
+        selectedClip = clips.lastIndex
+        renderVideoTrack()
 
         Toast.makeText(
             this,
-            "Video clip added!",
+            "Clip added!",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun renderVideoTrack() {
+        videoTrack.removeAllViews()
+
+        for (i in clips.indices) {
+            val clip = clips[i]
+
+            val label = if (clip.part.isEmpty()) {
+                clip.name
+            } else {
+                "${clip.name} ${clip.part}"
+            }
+
+            val tile = makeText(
+                "▶  $label",
+                12f,
+                white,
+                true
+            )
+
+            tile.setBackgroundColor(
+                if (i == selectedClip) red else panel
+            )
+
+            val params = LinearLayout.LayoutParams(
+                -2,
+                -2
+            )
+            params.setMargins(5, 5, 5, 5)
+
+            tile.setOnClickListener {
+                selectedClip = i
+                renderVideoTrack()
+                clipInfo.text = "Selected: $label"
+            }
+
+            videoTrack.addView(tile, params)
+        }
+
+        if (clips.isEmpty()) {
+            clipInfo.text = "No clip selected"
+        }
+    }
+
+    private fun splitClip() {
+        if (selectedClip < 0 || selectedClip >= clips.size) {
+            Toast.makeText(
+                this,
+                "Select a clip first",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val original = clips[selectedClip]
+
+        if (original.part.isNotEmpty()) {
+            Toast.makeText(
+                this,
+                "This clip is already split",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        clips.removeAt(selectedClip)
+
+        clips.add(
+            selectedClip,
+            Clip(original.name, original.uri, "(Part 2)")
+        )
+
+        clips.add(
+            selectedClip,
+            Clip(original.name, original.uri, "(Part 1)")
+        )
+
+        clipInfo.text = "Clip split into two timeline segments"
+
+        renderVideoTrack()
+        selectedClip = selectedClip + 1
+        renderVideoTrack()
+
+        Toast.makeText(
+            this,
+            "Timeline clip split!",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun deleteClip() {
+        if (selectedClip < 0 || selectedClip >= clips.size) {
+            Toast.makeText(
+                this,
+                "Select a clip first",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        clips.removeAt(selectedClip)
+        selectedClip = -1
+
+        clipInfo.text = "Clip removed"
+        renderVideoTrack()
+
+        Toast.makeText(
+            this,
+            "Timeline clip removed",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -179,7 +289,6 @@ class MainActivity : Activity() {
         try {
             mediaPlayer?.release()
             mediaPlayer = null
-
             audioTrack.removeAllViews()
 
             val musicClip = makeText(
@@ -190,10 +299,7 @@ class MainActivity : Activity() {
             )
             musicClip.setBackgroundColor(red)
 
-            val params = LinearLayout.LayoutParams(-2, -2)
-            params.setMargins(5, 5, 5, 5)
-
-            audioTrack.addView(musicClip, params)
+            audioTrack.addView(musicClip)
 
             audioButton = makeText(
                 "▶  PLAY MUSIC",
@@ -203,7 +309,6 @@ class MainActivity : Activity() {
             )
 
             audioButton?.setBackgroundColor(panel)
-
             audioButton?.setOnClickListener {
                 toggleMusic()
             }
@@ -214,11 +319,6 @@ class MainActivity : Activity() {
                 setDataSource(this@MainActivity, uri)
 
                 setOnPreparedListener {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Music ready!",
-                        Toast.LENGTH_SHORT
-                    ).show()
                     it.start()
                     audioButton?.text = "Ⅱ  PAUSE MUSIC"
                 }
@@ -227,21 +327,12 @@ class MainActivity : Activity() {
                     audioButton?.text = "▶  PLAY MUSIC"
                 }
 
-                setOnErrorListener { _, _, _ ->
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Could not play this music file",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    true
-                }
-
                 prepareAsync()
             }
 
             Toast.makeText(
                 this,
-                "Music added to audio track!",
+                "Music added!",
                 Toast.LENGTH_SHORT
             ).show()
 
@@ -268,7 +359,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             Toast.makeText(
                 this,
-                "Music is not ready yet",
+                "Music is not ready",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -330,7 +421,7 @@ class MainActivity : Activity() {
         )
 
         root.addView(
-            makeText("TIMELINE     00:00 / 00:30", 14f, white, true)
+            makeText("TIMELINE", 14f, white, true)
         )
 
         val timeline = LinearLayout(this).apply {
@@ -349,38 +440,78 @@ class MainActivity : Activity() {
         videoScroll.addView(videoTrack)
         timeline.addView(videoScroll)
 
+        clipInfo = makeText(
+            "No clip selected",
+            11f,
+            gray
+        )
+        timeline.addView(clipInfo)
+
         val addVideo = makeText(
-            "＋  ADD VIDEO OR PHOTO",
+            "＋ ADD VIDEO OR PHOTO",
             14f,
             white,
             true
         )
-
         addVideo.setOnClickListener {
             addMedia()
         }
-
         timeline.addView(addVideo)
+
+        val editButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val splitButton = makeText(
+            "✂ SPLIT CLIP",
+            13f,
+            white,
+            true
+        )
+        splitButton.setBackgroundColor(red)
+        splitButton.setOnClickListener {
+            splitClip()
+        }
+
+        val deleteButton = makeText(
+            "DELETE CLIP",
+            13f,
+            white,
+            true
+        )
+        deleteButton.setBackgroundColor(panel)
+        deleteButton.setOnClickListener {
+            deleteClip()
+        }
+
+        editButtons.addView(
+            splitButton,
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+
+        editButtons.addView(
+            deleteButton,
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+
+        timeline.addView(editButtons)
 
         timeline.addView(makeText("AUDIO TRACK", 11f, gray))
 
         audioTrack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-
         timeline.addView(audioTrack)
 
         val addAudio = makeText(
-            "＋  ADD MUSIC OR SOUND",
+            "＋ ADD MUSIC OR SOUND",
             14f,
             red,
             true
         )
-
         addAudio.setOnClickListener {
             addMusic()
         }
-
         timeline.addView(addAudio)
 
         root.addView(
@@ -393,7 +524,6 @@ class MainActivity : Activity() {
         )
 
         val toolsScroll = HorizontalScrollView(this)
-
         val toolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
