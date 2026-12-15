@@ -709,4 +709,4 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMusic() {
-        val player = mediaPla
+        val player = mediaPlayer
