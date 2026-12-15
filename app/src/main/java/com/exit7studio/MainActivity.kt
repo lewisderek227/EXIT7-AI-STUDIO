@@ -21,8 +21,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bgcolor
-        window.navigationBarColor = bgcolor
+        window.statusBarColor = bgColor
+        window.navigationBarColor = bgColor
         showEditor()
     }
 
@@ -45,7 +45,7 @@ class MainActivity : Activity() {
     private fun showEditor() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgcolor)
+            setBackgroundColor(bgColor)
             setPadding(12, 8, 12, 8)
         }
 
