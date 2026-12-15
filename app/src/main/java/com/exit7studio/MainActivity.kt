@@ -99,17 +99,18 @@ class MainActivity : Activity() {
                         val player = videoPlayer
 
                         if (player != null && videoPrepared) {
+                            try {
+                                if (player.isPlaying) {
+                                    val position =
+                                        player.currentPosition.toLong()
 
-                            if (player.isPlaying) {
+                                    updatePlaybackPosition(clip, position)
 
-                                val position =
-                                    player.currentPosition.toLong()
-
-                                updatePlaybackPosition(clip, position)
-
-                                if (position >= clip.trimEndMs) {
-                                    advanceProjectClip()
+                                    if (position >= clip.trimEndMs) {
+                                        advanceProjectClip()
+                                    }
                                 }
+                            } catch (_: Exception) {
                             }
                         }
 
@@ -123,7 +124,7 @@ class MainActivity : Activity() {
                         val remaining =
                             (photoClipDeadlineMs - now).coerceAtLeast(0L)
 
-                        val elapsed = total - remaining
+                        val elapsed = (total - remaining).coerceIn(0L, total)
 
                         val progress =
                             (elapsed * 1000L / total)
@@ -132,9 +133,11 @@ class MainActivity : Activity() {
                         playbackBar.progress = progress.toInt()
 
                         positionLabel.text =
-                            "Photo clip: ${remaining / 1000}s remaining"
+                            "Photo clip: ${remaining / 1000L}s remaining"
 
-                        if (now >= photoClipDeadlineMs) {
+                        if (photoClipDeadlineMs > 0L &&
+                            now >= photoClipDeadlineMs
+                        ) {
                             advanceProjectClip()
                         }
                     }
@@ -147,30 +150,27 @@ class MainActivity : Activity() {
                 if (selectedClipIndex in clips.indices &&
                     player != null && videoPrepared
                 ) {
-
                     val clip = clips[selectedClipIndex]
 
                     if (clip.isVideo && player.isPlaying) {
+                        try {
+                            val position =
+                                player.currentPosition.toLong()
 
-                        val position =
-                            player.currentPosition.toLong()
+                            if (position >= clip.trimEndMs) {
+                                player.pause()
+                                player.seekTo(clip.trimEndMs.toInt())
+                                videoPlayButton.text = "PLAY VIDEO"
+                            }
 
-                        if (position >= clip.trimEndMs) {
-
-                            player.pause()
-                            player.seekTo(clip.trimEndMs.toInt())
-
-                            videoPlayButton.text = "PLAY VIDEO"
-                            musicPlayButton.text = "PLAY MUSIC"
-                            projectPlayButton.text = "PLAY PROJECT"
+                            updatePlaybackPosition(clip, position)
+                        } catch (_: Exception) {
                         }
-
-                        updatePlaybackPosition(clip, position)
                     }
                 }
             }
 
-            handler.postDelayed(this, 200)
+            handler.postDelayed(this, 100)
         }
     }
 
@@ -243,7 +243,10 @@ class MainActivity : Activity() {
                 }
 
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    videoPlayer?.setDisplay(null)
+                    try {
+                        videoPlayer?.setDisplay(null)
+                    } catch (_: Exception) {
+                    }
                 }
             }
         )
@@ -356,9 +359,7 @@ class MainActivity : Activity() {
                     fromUser: Boolean
                 ) {
                     if (fromUser && selectedClipIndex in clips.indices) {
-
                         val clip = clips[selectedClipIndex]
-
                         val range =
                             clip.trimEndMs - clip.trimStartMs
 
@@ -373,14 +374,12 @@ class MainActivity : Activity() {
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
 
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
-
                     val player = videoPlayer ?: return
 
                     if (videoPrepared &&
                         selectedClipIndex in clips.indices
                     ) {
                         val clip = clips[selectedClipIndex]
-
                         val range =
                             clip.trimEndMs - clip.trimStartMs
 
@@ -388,7 +387,10 @@ class MainActivity : Activity() {
                             clip.trimStartMs +
                                 range * playbackBar.progress / 1000
 
-                        player.seekTo(newPosition.toInt())
+                        try {
+                            player.seekTo(newPosition.toInt())
+                        } catch (_: Exception) {
+                        }
                     }
                 }
             }
@@ -477,7 +479,6 @@ class MainActivity : Activity() {
         firstAction: () -> Unit,
         secondAction: () -> Unit
     ) {
-
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -592,9 +593,7 @@ class MainActivity : Activity() {
 
     private fun getThumbnail(clip: Clip): Bitmap? {
         return try {
-
             if (clip.isVideo) {
-
                 val retriever = MediaMetadataRetriever()
                 retriever.setDataSource(this, clip.uri)
 
@@ -605,9 +604,7 @@ class MainActivity : Activity() {
 
                 retriever.release()
                 bitmap
-
             } else {
-
                 val stream =
                     contentResolver.openInputStream(clip.uri)
 
@@ -615,14 +612,12 @@ class MainActivity : Activity() {
                     android.graphics.BitmapFactory.decodeStream(it)
                 }
             }
-
         } catch (_: Exception) {
             null
         }
     }
 
     private fun addClip(uri: Uri) {
-
         stopProjectPlayback(true)
 
         val mime = contentResolver.getType(uri) ?: ""
@@ -649,11 +644,9 @@ class MainActivity : Activity() {
     }
 
     private fun renderVideoTrack() {
-
         videoTrack.removeAllViews()
 
         clips.forEachIndexed { index, clip ->
-
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -680,7 +673,6 @@ class MainActivity : Activity() {
                 setBackgroundColor(Color.BLACK)
 
                 val bitmap = getThumbnail(clip)
-
                 if (bitmap != null) {
                     setImageBitmap(bitmap)
                 }
@@ -692,7 +684,6 @@ class MainActivity : Activity() {
             )
 
             val clipName = TextView(this).apply {
-
                 text = if (clip.partLabel.isNotEmpty()) {
                     clip.partLabel
                 } else {
@@ -719,7 +710,6 @@ class MainActivity : Activity() {
     }
 
     private fun releaseVideoPlayer() {
-
         videoPrepared = false
 
         try {
@@ -735,14 +725,12 @@ class MainActivity : Activity() {
     }
 
     private fun displaySelectedClip() {
-
         releaseVisualizer()
         releaseVideoPlayer()
 
         imageView.setImageURI(null)
 
         if (selectedClipIndex !in clips.indices) {
-
             imageView.visibility = View.GONE
             videoSurface.visibility = View.GONE
             previewMessage.visibility = View.VISIBLE
@@ -754,7 +742,6 @@ class MainActivity : Activity() {
             positionLabel.text = "0s / 0s"
 
             waveformView.clearWaveform()
-
             return
         }
 
@@ -767,81 +754,68 @@ class MainActivity : Activity() {
         playbackBar.progress = 0
 
         videoPlayButton.text = "PLAY VIDEO"
+
         if (!projectPlaybackActive) {
             projectPlayButton.text = "PLAY PROJECT"
         }
 
         if (clip.isVideo) {
-
             imageView.visibility = View.GONE
             videoSurface.visibility = View.VISIBLE
 
             waveformView.clearWaveform()
-
             videoPlayButton.text = "LOADING VIDEO"
 
             try {
-
                 val player = MediaPlayer()
                 videoPlayer = player
 
                 player.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(
-                            AudioAttributes.CONTENT_TYPE_MOVIE
-                        )
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                         .build()
                 )
 
                 player.setDisplay(videoSurface.holder)
 
                 player.setOnPreparedListener { preparedPlayer ->
-
-                    if (videoPlayer !== preparedPlayer) return@setOnPreparedListener
+                    if (videoPlayer !== preparedPlayer) {
+                        return@setOnPreparedListener
+                    }
 
                     videoPrepared = true
 
-                    preparedPlayer.seekTo(
-                        clip.trimStartMs.toInt()
-                    )
+                    preparedPlayer.seekTo(clip.trimStartMs.toInt())
 
                     videoPlayButton.text = "PLAY VIDEO"
 
                     positionLabel.text =
                         "${clip.trimStartMs / 1000}s / ${clip.trimEndMs / 1000}s"
 
-                    requestAudioPermissionAndStartVisualizer(
-                        preparedPlayer
-                    )
+                    requestAudioPermissionAndStartVisualizer(preparedPlayer)
 
-                    if (projectPlaybackActive &&
-                        !projectPlaybackPaused
-                    ) {
-                        preparedPlayer.start()
-                        videoPlayButton.text = "PAUSE VIDEO"
-                        projectPlayButton.text = "PAUSE PROJECT"
+                    if (projectPlaybackActive && !projectPlaybackPaused) {
+                        try {
+                            preparedPlayer.start()
+                            videoPlayButton.text = "PAUSE VIDEO"
+                            projectPlayButton.text = "PAUSE PROJECT"
+                        } catch (_: Exception) {
+                            advanceProjectClip()
+                        }
                     }
                 }
 
                 player.setOnCompletionListener {
-
-                    if (projectPlaybackActive &&
-                        !projectPlaybackPaused
-                    ) {
+                    if (projectPlaybackActive && !projectPlaybackPaused) {
                         advanceProjectClip()
                     } else {
-
                         videoPlayButton.text = "PLAY VIDEO"
-                        musicPlayButton.text = "PLAY MUSIC"
-                        projectPlayButton.text = "PLAY PROJECT"
-
                         waveformView.clearWaveform()
                     }
                 }
 
                 player.setOnErrorListener { _, _, _ ->
-
                     videoPrepared = false
                     releaseVisualizer()
 
@@ -859,7 +833,6 @@ class MainActivity : Activity() {
                 player.prepareAsync()
 
             } catch (_: Exception) {
-
                 releaseVideoPlayer()
 
                 if (projectPlaybackActive) {
@@ -873,28 +846,27 @@ class MainActivity : Activity() {
             }
 
         } else {
-
             videoSurface.visibility = View.GONE
             imageView.visibility = View.VISIBLE
 
-            imageView.setImageURI(clip.uri)
+            try {
+                imageView.setImageURI(clip.uri)
+            } catch (_: Exception) {
+                toast("Unable to display this photo")
+            }
 
-            videoPlayButton.text = "PHOTOS DON'T PLAY"
-
-            positionLabel.text = "Photo clip"
+            videoPlayButton.text = "PHOTO CLIP"
+            positionLabel.text = "Photo clip: 5 seconds"
 
             waveformView.clearWaveform()
 
-            if (projectPlaybackActive &&
-                !projectPlaybackPaused
-            ) {
+            if (projectPlaybackActive && !projectPlaybackPaused) {
                 photoClipRemainingMs =
                     (clip.trimEndMs - clip.trimStartMs)
                         .coerceAtLeast(1000L)
 
                 photoClipDeadlineMs =
-                    SystemClock.uptimeMillis() +
-                        photoClipRemainingMs
+                    SystemClock.uptimeMillis() + photoClipRemainingMs
 
                 musicPlayer?.let {
                     if (it.isPlaying) {
@@ -909,7 +881,6 @@ class MainActivity : Activity() {
         clip: Clip,
         position: Long
     ) {
-
         val range = (clip.trimEndMs -
             clip.trimStartMs).coerceAtLeast(1L)
 
@@ -924,7 +895,6 @@ class MainActivity : Activity() {
     }
 
     private fun startProjectPlayback() {
-
         if (clips.isEmpty()) {
             toast("Add photos or videos first")
             return
@@ -954,7 +924,6 @@ class MainActivity : Activity() {
                 music.seekTo(0)
                 music.start()
                 musicPlayButton.text = "PAUSE MUSIC"
-
             } catch (_: Exception) {
                 toast("Unable to start music")
             }
@@ -966,10 +935,7 @@ class MainActivity : Activity() {
     }
 
     private fun playCurrentProjectClip() {
-
-        if (!projectPlaybackActive ||
-            projectPlaybackPaused
-        ) return
+        if (!projectPlaybackActive || projectPlaybackPaused) return
 
         if (selectedClipIndex !in clips.indices) {
             finishProjectPlayback()
@@ -978,34 +944,34 @@ class MainActivity : Activity() {
 
         projectAdvanceInProgress = false
 
+        val clip = clips[selectedClipIndex]
+
         renderVideoTrack()
         displaySelectedClip()
 
-        val clip = clips[selectedClipIndex]
-
         if (!clip.isVideo) {
-
             photoClipRemainingMs =
                 (clip.trimEndMs - clip.trimStartMs)
                     .coerceAtLeast(1000L)
 
             photoClipDeadlineMs =
-                SystemClock.uptimeMillis() +
-                    photoClipRemainingMs
+                SystemClock.uptimeMillis() + photoClipRemainingMs
 
             projectPlayButton.text = "PAUSE PROJECT"
-            videoPlayButton.text = "PHOTOS DON'T PLAY"
+            videoPlayButton.text = "PHOTO CLIP"
         }
     }
 
     private fun advanceProjectClip() {
-
         if (!projectPlaybackActive ||
             projectPlaybackPaused ||
             projectAdvanceInProgress
         ) return
 
         projectAdvanceInProgress = true
+
+        photoClipDeadlineMs = 0L
+        photoClipRemainingMs = 0L
 
         val nextIndex = selectedClipIndex + 1
 
@@ -1015,12 +981,10 @@ class MainActivity : Activity() {
         }
 
         selectedClipIndex = nextIndex
-
         playCurrentProjectClip()
     }
 
     private fun finishProjectPlayback() {
-
         projectPlaybackActive = false
         projectPlaybackPaused = false
         projectAdvanceInProgress = false
@@ -1030,15 +994,11 @@ class MainActivity : Activity() {
 
         try {
             videoPlayer?.let {
-                if (it.isPlaying) {
-                    it.pause()
-                }
+                if (it.isPlaying) it.pause()
             }
 
             musicPlayer?.let {
-                if (it.isPlaying) {
-                    it.pause()
-                }
+                if (it.isPlaying) it.pause()
             }
         } catch (_: Exception) {
         }
@@ -1051,7 +1011,6 @@ class MainActivity : Activity() {
     }
 
     private fun stopProjectPlayback(stopMusic: Boolean) {
-
         projectPlaybackActive = false
         projectPlaybackPaused = false
         projectAdvanceInProgress = false
@@ -1061,16 +1020,12 @@ class MainActivity : Activity() {
 
         try {
             videoPlayer?.let {
-                if (it.isPlaying) {
-                    it.pause()
-                }
+                if (it.isPlaying) it.pause()
             }
 
             if (stopMusic) {
                 musicPlayer?.let {
-                    if (it.isPlaying) {
-                        it.pause()
-                    }
+                    if (it.isPlaying) it.pause()
                 }
             }
         } catch (_: Exception) {
@@ -1090,15 +1045,10 @@ class MainActivity : Activity() {
     }
 
     private fun toggleProjectPlayback() {
-
-        if (projectPlaybackActive &&
-            !projectPlaybackPaused
-        ) {
-
+        if (projectPlaybackActive && !projectPlaybackPaused) {
             projectPlaybackPaused = true
 
             if (selectedClipIndex in clips.indices) {
-
                 val clip = clips[selectedClipIndex]
 
                 if (clip.isVideo) {
@@ -1108,12 +1058,13 @@ class MainActivity : Activity() {
                         }
                     } catch (_: Exception) {
                     }
-
                 } else {
                     photoClipRemainingMs =
                         (photoClipDeadlineMs -
                             SystemClock.uptimeMillis())
                             .coerceAtLeast(0L)
+
+                    photoClipDeadlineMs = 0L
                 }
             }
 
@@ -1127,14 +1078,10 @@ class MainActivity : Activity() {
             videoPlayButton.text = "PLAY VIDEO"
             musicPlayButton.text = "PLAY MUSIC"
             projectPlayButton.text = "RESUME PROJECT"
-
             return
         }
 
-        if (projectPlaybackActive &&
-            projectPlaybackPaused
-        ) {
-
+        if (projectPlaybackActive && projectPlaybackPaused) {
             projectPlaybackPaused = false
 
             musicPlayer?.let {
@@ -1148,11 +1095,9 @@ class MainActivity : Activity() {
             }
 
             if (selectedClipIndex in clips.indices) {
-
                 val clip = clips[selectedClipIndex]
 
                 if (clip.isVideo) {
-
                     val player = videoPlayer
 
                     if (player != null && videoPrepared) {
@@ -1164,12 +1109,10 @@ class MainActivity : Activity() {
                             toast("Unable to resume video")
                         }
                     }
-
                 } else {
-
                     photoClipDeadlineMs =
                         SystemClock.uptimeMillis() +
-                            photoClipRemainingMs
+                            photoClipRemainingMs.coerceAtLeast(1L)
                 }
             }
 
@@ -1181,7 +1124,6 @@ class MainActivity : Activity() {
     }
 
     private fun splitClip() {
-
         if (selectedClipIndex !in clips.indices) {
             toast("Select a clip first")
             return
@@ -1223,7 +1165,6 @@ class MainActivity : Activity() {
     }
 
     private fun deleteClip() {
-
         if (selectedClipIndex !in clips.indices) {
             toast("Select a clip first")
             return
@@ -1247,7 +1188,6 @@ class MainActivity : Activity() {
         startChange: Long,
         endChange: Long
     ) {
-
         if (selectedClipIndex !in clips.indices) {
             toast("Select a clip first")
             return
@@ -1271,21 +1211,20 @@ class MainActivity : Activity() {
     }
 
     private fun toggleVideo() {
-
-        if (projectPlaybackActive) {
-            stopProjectPlayback(true)
-        }
-
         if (selectedClipIndex !in clips.indices) {
-            toast("Select a video first")
+            toast("Add or select a video clip first")
             return
         }
 
         val clip = clips[selectedClipIndex]
 
         if (!clip.isVideo) {
-            toast("Select a video clip")
+            toast("This is a photo. Use PLAY PROJECT to play photo clips.")
             return
+        }
+
+        if (projectPlaybackActive) {
+            stopProjectPlayback(true)
         }
 
         val player = videoPlayer
@@ -1296,14 +1235,10 @@ class MainActivity : Activity() {
         }
 
         try {
-
             if (player.isPlaying) {
-
                 player.pause()
                 videoPlayButton.text = "PLAY VIDEO"
-
             } else {
-
                 if (player.currentPosition < clip.trimStartMs ||
                     player.currentPosition >= clip.trimEndMs
                 ) {
@@ -1315,16 +1250,13 @@ class MainActivity : Activity() {
 
                 requestAudioPermissionAndStartVisualizer(player)
             }
-
         } catch (_: Exception) {
             toast("Video playback error")
         }
     }
 
     private fun showMusic(uri: Uri) {
-
         try {
-
             stopProjectPlayback(true)
             releaseVisualizer()
 
@@ -1349,11 +1281,9 @@ class MainActivity : Activity() {
             )
 
             musicPlayer = MediaPlayer().apply {
-
                 setDataSource(this@MainActivity, uri)
 
                 setOnPreparedListener { player ->
-
                     musicPrepared = true
                     player.start()
 
@@ -1363,13 +1293,11 @@ class MainActivity : Activity() {
                 }
 
                 setOnCompletionListener {
-
                     musicPlayButton.text = "PLAY MUSIC"
                     waveformView.clearWaveform()
                 }
 
                 setOnErrorListener { _, _, _ ->
-
                     musicPrepared = false
                     releaseVisualizer()
 
@@ -1383,15 +1311,12 @@ class MainActivity : Activity() {
             }
 
             toast("Music loaded")
-
         } catch (_: Exception) {
-
             toast("Unable to load music")
         }
     }
 
     private fun toggleMusic() {
-
         val player = musicPlayer ?: return
 
         if (!musicPrepared) {
@@ -1405,20 +1330,15 @@ class MainActivity : Activity() {
         }
 
         try {
-
             if (player.isPlaying) {
-
                 player.pause()
                 musicPlayButton.text = "PLAY MUSIC"
-
             } else {
-
                 player.start()
                 musicPlayButton.text = "PAUSE MUSIC"
 
                 requestAudioPermissionAndStartVisualizer(player)
             }
-
         } catch (_: Exception) {
             toast("Music playback error")
         }
@@ -1427,18 +1347,15 @@ class MainActivity : Activity() {
     private fun requestAudioPermissionAndStartVisualizer(
         player: MediaPlayer
     ) {
-
         pendingVisualizerPlayer = player
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-
             requestPermissions(
                 arrayOf(Manifest.permission.RECORD_AUDIO),
                 AUDIO_PERMISSION_REQUEST
             )
-
             return
         }
 
@@ -1450,7 +1367,6 @@ class MainActivity : Activity() {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
-
         super.onRequestPermissionsResult(
             requestCode,
             permissions,
@@ -1458,32 +1374,25 @@ class MainActivity : Activity() {
         )
 
         if (requestCode == AUDIO_PERMISSION_REQUEST) {
-
             if (grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             ) {
-
                 pendingVisualizerPlayer?.let {
                     createVisualizer(it)
                 }
-
             } else {
-
                 toast("Microphone permission is needed for the waveform")
             }
         }
     }
 
     private fun createVisualizer(player: MediaPlayer) {
-
         releaseVisualizer()
 
         try {
-
             val captureSize = Visualizer.getCaptureSizeRange()[1]
 
             visualizer = Visualizer(player.audioSessionId).apply {
-
                 setCaptureSize(captureSize)
 
                 setDataCaptureListener(
@@ -1494,7 +1403,6 @@ class MainActivity : Activity() {
                             waveform: ByteArray?,
                             samplingRate: Int
                         ) {
-
                             if (waveform != null) {
                                 waveformView.updateWaveform(waveform)
                             }
@@ -1515,17 +1423,13 @@ class MainActivity : Activity() {
                 enabled = true
             }
 
-            toast("Live waveform connected")
-
         } catch (_: Exception) {
-
             releaseVisualizer()
             toast("Audio waveform is unavailable on this device")
         }
     }
 
     private fun releaseVisualizer() {
-
         try {
             visualizer?.enabled = false
             visualizer?.release()
@@ -1540,7 +1444,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-
         handler.removeCallbacks(playbackUpdater)
 
         projectPlaybackActive = false
@@ -1586,7 +1489,6 @@ class WaveformView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-
         super.onDraw(canvas)
 
         canvas.drawColor(Color.rgb(30, 30, 30))
@@ -1612,7 +1514,6 @@ class WaveformView(context: Context) : View(context) {
         val amplitude = height * 0.43f
 
         for (i in waveformData.indices) {
-
             val sample = waveformData[i].toInt() and 0xFF
             val normalized = (sample - 128) / 128f
 
