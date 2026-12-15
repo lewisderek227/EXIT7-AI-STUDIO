@@ -13,7 +13,7 @@ import android.widget.ScrollView
 
 class MainActivity : Activity() {
 
-    private val background = Color.rgb(12, 12, 12)
+    private val bgColor = Color.rgb(12, 12, 12)
     private val panel = Color.rgb(28, 28, 28)
     private val red = Color.rgb(235, 25, 35)
     private val white = Color.WHITE
@@ -21,8 +21,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = background
-        window.navigationBarColor = background
+        window.statusBarColor = bgcolor
+        window.navigationBarColor = bgcolor
         showEditor()
     }
 
@@ -45,7 +45,7 @@ class MainActivity : Activity() {
     private fun showEditor() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+            setBackgroundColor(bgcolor)
             setPadding(12, 8, 12, 8)
         }
 
