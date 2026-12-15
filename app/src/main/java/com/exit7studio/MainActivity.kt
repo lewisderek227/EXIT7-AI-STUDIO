@@ -3,13 +3,12 @@ package com.exit7studio
 
 import android.app.Activity
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.HorizontalScrollView
-import android.widget.ScrollView
+import android.widget.*
 
 class MainActivity : Activity() {
 
@@ -19,10 +18,15 @@ class MainActivity : Activity() {
     private val white = Color.WHITE
     private val gray = Color.LTGRAY
 
+    private lateinit var preview: FrameLayout
+    private val PICK_MEDIA_REQUEST = 100
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         window.statusBarColor = bgColor
         window.navigationBarColor = bgColor
+
         showEditor()
     }
 
@@ -42,7 +46,87 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun addMedia() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("image/*", "video/*")
+            )
+        }
+
+        startActivityForResult(intent, PICK_MEDIA_REQUEST)
+    }
+
+    @Deprecated("Deprecated in Android, but supported")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == PICK_MEDIA_REQUEST &&
+            resultCode == RESULT_OK
+        ) {
+            val mediaUri: Uri? = data?.data
+
+            if (mediaUri != null) {
+                showMedia(mediaUri)
+            }
+        }
+    }
+
+    private fun showMedia(uri: Uri) {
+        val mimeType = contentResolver.getType(uri)
+
+        preview.removeAllViews()
+
+        if (mimeType?.startsWith("video/") == true) {
+
+            val video = VideoView(this)
+
+            video.setVideoURI(uri)
+
+            val controller = MediaController(this)
+            controller.setAnchorView(video)
+            video.setMediaController(controller)
+
+            preview.addView(
+                video,
+                FrameLayout.LayoutParams(
+                    -1, -1
+                )
+            )
+
+            video.start()
+
+        } else if (mimeType?.startsWith("image/") == true) {
+
+            val image = ImageView(this)
+
+            image.setImageURI(uri)
+            image.scaleType = ImageView.ScaleType.FIT_CENTER
+
+            preview.addView(
+                image,
+                FrameLayout.LayoutParams(
+                    -1, -1
+                )
+            )
+
+        } else {
+            Toast.makeText(
+                this,
+                "Unsupported media type",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     private fun showEditor() {
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor)
@@ -64,44 +148,42 @@ class MainActivity : Activity() {
 
         root.addView(header)
 
-        val projectTitle = makeText(
-            "MY MUSIC VIDEO PROJECT",
-            13f,
-            gray,
-            true
+        root.addView(
+            makeText("MY MUSIC VIDEO PROJECT", 13f, gray, true)
         )
-        root.addView(projectTitle)
 
-        val preview = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        preview = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(35, 20, 20))
         }
 
-        preview.addView(makeText("▶", 48f, white))
-        preview.addView(
+        val placeholder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+
+        placeholder.addView(makeText("▶", 48f, white))
+        placeholder.addView(
             makeText("VIDEO PREVIEW", 16f, white, true)
         )
-        preview.addView(
+        placeholder.addView(
             makeText("Your video will appear here", 12f, gray)
+        )
+
+        preview.addView(
+            placeholder,
+            FrameLayout.LayoutParams(-1, -1)
         )
 
         root.addView(
             preview,
-            LinearLayout.LayoutParams(
-                -1, 0, 2f
-            ).apply {
+            LinearLayout.LayoutParams(-1, 0, 2f).apply {
                 setMargins(0, 8, 0, 8)
             }
         )
 
-        val timelineTitle = makeText(
-            "TIMELINE     00:00 / 00:30",
-            14f,
-            white,
-            true
+        root.addView(
+            makeText("TIMELINE     00:00 / 00:30", 14f, white, true)
         )
-        root.addView(timelineTitle)
 
         val timeline = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -110,10 +192,22 @@ class MainActivity : Activity() {
         }
 
         timeline.addView(makeText("VIDEO TRACK", 11f, gray))
-        timeline.addView(
-            makeText("＋  ADD VIDEO OR PHOTO", 14f, white, true)
+
+        val addVideo = makeText(
+            "＋  ADD VIDEO OR PHOTO",
+            14f,
+            white,
+            true
         )
+
+        addVideo.setOnClickListener {
+            addMedia()
+        }
+
+        timeline.addView(addVideo)
+
         timeline.addView(makeText("AUDIO TRACK", 11f, gray))
+
         timeline.addView(
             makeText("＋  ADD MUSIC OR SOUND", 14f, red, true)
         )
@@ -128,6 +222,7 @@ class MainActivity : Activity() {
         )
 
         val toolsScroll = HorizontalScrollView(this)
+
         val toolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -147,10 +242,10 @@ class MainActivity : Activity() {
         for (name in toolNames) {
             val tool = makeText(name, 12f, white, true)
             tool.setBackgroundColor(panel)
-            val params = LinearLayout.LayoutParams(
-                -2, -2
-            )
+
+            val params = LinearLayout.LayoutParams(-2, -2)
             params.setMargins(4, 4, 4, 4)
+
             toolsRow.addView(tool, params)
         }
 
