@@ -1,9 +1,16 @@
+
 package com.exit7studio
 
+import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +21,9 @@ import android.view.View
 import android.widget.*
 import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
+import android.media.audiofx.Visualizer
+import kotlin.math.abs
+import kotlin.math.max
 
 class MainActivity : Activity() {
 
@@ -29,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var videoTrack: LinearLayout
     private lateinit var audioTrack: LinearLayout
     private lateinit var clipInfo: TextView
+    private lateinit var waveformView: WaveformView
 
     private lateinit var videoPlayButton: Button
     private lateinit var musicPlayButton: Button
@@ -37,11 +48,16 @@ class MainActivity : Activity() {
 
     private var mediaPlayer: MediaPlayer? = null
     private var musicPrepared = false
+    private var visualizer: Visualizer? = null
 
     private val clips = mutableListOf<Clip>()
     private var selectedClipIndex = -1
 
     private val handler = Handler(Looper.getMainLooper())
+
+    companion object {
+        private const val AUDIO_PERMISSION_REQUEST = 200
+    }
 
     data class Clip(
         val name: String,
@@ -175,6 +191,7 @@ class MainActivity : Activity() {
 
         val videoScroll = HorizontalScrollView(this)
         videoScroll.addView(videoTrack)
+
         root.addView(
             videoScroll,
             LinearLayout.LayoutParams(-1, dp(125))
@@ -289,7 +306,19 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(35, 35, 35))
         }
 
-        root.addView(audioTrack)
+        root.addView(
+            audioTrack,
+            LinearLayout.LayoutParams(-1, dp(65))
+        )
+
+        root.addView(sectionTitle("LIVE AUDIO WAVEFORM"))
+
+        waveformView = WaveformView(this)
+
+        root.addView(
+            waveformView,
+            LinearLayout.LayoutParams(-1, dp(90))
+        )
 
         musicPlayButton = makeButton("PLAY MUSIC")
         musicPlayButton.setOnClickListener {
@@ -719,12 +748,15 @@ class MainActivity : Activity() {
 
     private fun showMusic(uri: Uri) {
         try {
+            releaseVisualizer()
+
             mediaPlayer?.release()
             mediaPlayer = null
             musicPrepared = false
+            waveformView.clearWaveform()
 
             audioTrack.removeAllViews()
-            
+
             val musicTile = TextView(this).apply {
                 text = getMediaName(uri)
                 textSize = 14f
@@ -734,7 +766,7 @@ class MainActivity : Activity() {
 
             audioTrack.addView(
                 musicTile,
-                LinearLayout.LayoutParams(dp(200), dp(55))
+                LinearLayout.LayoutParams(dp(200), dp(45))
             )
 
             mediaPlayer = MediaPlayer().apply {
@@ -744,14 +776,17 @@ class MainActivity : Activity() {
                     musicPrepared = true
                     player.start()
                     musicPlayButton.text = "PAUSE MUSIC"
+                    requestAudioPermissionAndStartVisualizer()
                 }
 
                 setOnCompletionListener {
                     musicPlayButton.text = "PLAY MUSIC"
+                    waveformView.clearWaveform()
                 }
 
                 setOnErrorListener { _, _, _ ->
                     musicPrepared = false
+                    releaseVisualizer()
                     toast("Unable to play music")
                     musicPlayButton.text = "PLAY MUSIC"
                     true
@@ -781,7 +816,104 @@ class MainActivity : Activity() {
         } else {
             player.start()
             musicPlayButton.text = "PAUSE MUSIC"
+            requestAudioPermissionAndStartVisualizer()
         }
+    }
+
+    private fun requestAudioPermissionAndStartVisualizer() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                AUDIO_PERMISSION_REQUEST
+            )
+            return
+        }
+
+        createVisualizer()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        )
+
+        if (requestCode == AUDIO_PERMISSION_REQUEST) {
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            ) {
+                createVisualizer()
+            } else {
+                toast("Microphone permission is needed for the waveform")
+            }
+        }
+    }
+
+    private fun createVisualizer() {
+        releaseVisualizer()
+
+        val player = mediaPlayer ?: return
+        if (!musicPrepared) return
+
+        try {
+            val captureSize = Visualizer.getCaptureSizeRange()[1]
+
+            visualizer = Visualizer(player.audioSessionId).apply {
+                captureSize.let {
+                    setCaptureSize(it)
+                }
+
+                setDataCaptureListener(
+                    object : Visualizer.OnDataCaptureListener {
+
+                        override fun onWaveFormDataCapture(
+                            visualizer: Visualizer?,
+                            waveform: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                            if (waveform != null) {
+                                waveformView.updateWaveform(waveform)
+                            }
+                        }
+
+                        override fun onFftDataCapture(
+                            visualizer: Visualizer?,
+                            fft: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                        }
+                    },
+                    Visualizer.getMaxCaptureRate(),
+                    true,
+                    false
+                )
+
+                enabled = true
+            }
+
+            toast("Live waveform connected")
+
+        } catch (_: Exception) {
+            releaseVisualizer()
+            toast("Audio waveform is unavailable on this device")
+        }
+    }
+
+    private fun releaseVisualizer() {
+        try {
+            visualizer?.enabled = false
+            visualizer?.release()
+        } catch (_: Exception) {
+        }
+
+        visualizer = null
     }
 
     private fun toast(message: String) {
@@ -791,6 +923,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(playbackUpdater)
 
+        releaseVisualizer()
+
         try {
             videoView.stopPlayback()
             mediaPlayer?.release()
@@ -799,5 +933,75 @@ class MainActivity : Activity() {
         }
 
         super.onDestroy()
+    }
+}
+
+class WaveformView(context: Context) : View(context) {
+
+    private val waveformPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(230, 35, 45)
+        strokeWidth = 3f
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(75, 75, 75)
+        strokeWidth = 1f
+    }
+
+    private var waveformData = ByteArray(0)
+
+    fun updateWaveform(data: ByteArray) {
+        waveformData = data.copyOf()
+        postInvalidate()
+    }
+
+    fun clearWaveform() {
+        waveformData = ByteArray(0)
+        postInvalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        canvas.drawColor(Color.rgb(30, 30, 30))
+
+        val centerY = height / 2f
+
+        canvas.drawLine(
+            0f,
+            centerY,
+            width.toFloat(),
+            centerY,
+            centerPaint
+        )
+
+        if (waveformData.isEmpty()) {
+            return
+        }
+
+        val path = Path()
+        val count = waveformData.size
+
+        if (count < 2) return
+
+        val stepX = width.toFloat() / (count - 1)
+        val amplitude = height * 0.43f
+
+        for (i in waveformData.indices) {
+            val sample = waveformData[i].toInt() and 0xFF
+            val normalized = (sample - 128) / 128f
+            val y = centerY - normalized * amplitude
+            val x = i * stepX
+
+            if (i == 0) {
+                path.moveTo(x, y)
+            } else {
+                path.lineTo(x, y)
+            }
+        }
+
+        canvas.drawPath(path, waveformPaint)
     }
 }
