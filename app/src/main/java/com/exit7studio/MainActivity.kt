@@ -1,8 +1,8 @@
-
 package com.exit7studio
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -36,42 +36,12 @@ class MainActivity : Activity() {
     private lateinit var positionLabel: TextView
 
     private var mediaPlayer: MediaPlayer? = null
-    private var musicName = "No music selected"
+    private var musicPrepared = false
 
     private val clips = mutableListOf<Clip>()
     private var selectedClipIndex = -1
 
     private val handler = Handler(Looper.getMainLooper())
-
-    private val playbackUpdater = object : Runnable {
-        override fun run() {
-            if (selectedClipIndex >= 0 &&
-                selectedClipIndex < clips.size &&
-                clips[selectedClipIndex].isVideo
-            ) {
-                val clip = clips[selectedClipIndex]
-
-                if (videoView.isPlaying) {
-                    val position = videoView.currentPosition.toLong()
-
-                    if (position >= clip.trimEndMs) {
-                        videoView.pause()
-                        videoView.seekTo(clip.trimEndMs.toInt())
-                        videoPlayButton.text = "PLAY VIDEO"
-                    }
-
-                    val range = (clip.trimEndMs - clip.trimStartMs).coerceAtLeast(1L)
-                    val progress = ((position - clip.trimStartMs) * 1000L / range)
-                        .coerceIn(0L, 1000L)
-
-                    playbackBar.progress = progress.toInt()
-                    positionLabel.text = "${position / 1000}s / ${clip.trimEndMs / 1000}s"
-                }
-            }
-
-            handler.postDelayed(this, 250)
-        }
-    }
 
     data class Clip(
         val name: String,
@@ -82,6 +52,38 @@ class MainActivity : Activity() {
         var trimEndMs: Long = durationMs,
         var partLabel: String = ""
     )
+
+    private val playbackUpdater = object : Runnable {
+        override fun run() {
+            if (selectedClipIndex in clips.indices) {
+                val clip = clips[selectedClipIndex]
+
+                if (clip.isVideo && videoView.isPlaying) {
+                    val position = videoView.currentPosition.toLong()
+
+                    if (position >= clip.trimEndMs) {
+                        videoView.pause()
+                        videoView.seekTo(clip.trimEndMs.toInt())
+                        videoPlayButton.text = "PLAY VIDEO"
+                    }
+
+                    val range = (clip.trimEndMs -
+                        clip.trimStartMs).coerceAtLeast(1L)
+
+                    val progress =
+                        ((position - clip.trimStartMs) * 1000L / range)
+                            .coerceIn(0L, 1000L)
+
+                    playbackBar.progress = progress.toInt()
+
+                    positionLabel.text =
+                        "${position / 1000}s / ${clip.trimEndMs / 1000}s"
+                }
+            }
+
+            handler.postDelayed(this, 250)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,8 +110,8 @@ class MainActivity : Activity() {
             textSize = 25f
             setTextColor(redColor)
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(16))
             setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(12), 0, dp(16))
         }
         root.addView(title)
 
@@ -137,10 +139,12 @@ class MainActivity : Activity() {
             previewMessage,
             FrameLayout.LayoutParams(-1, -1)
         )
+
         previewFrame.addView(
             videoView,
             FrameLayout.LayoutParams(-1, -1)
         )
+
         previewFrame.addView(
             imageView,
             FrameLayout.LayoutParams(-1, -1)
@@ -161,7 +165,7 @@ class MainActivity : Activity() {
             { pickMusic() }
         )
 
-        root.addView(sectionTitle("VIDEO TIMELINE"))
+        root.addView(sectionTitle("VISUAL VIDEO TIMELINE"))
 
         videoTrack = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -171,7 +175,10 @@ class MainActivity : Activity() {
 
         val videoScroll = HorizontalScrollView(this)
         videoScroll.addView(videoTrack)
-        root.addView(videoScroll)
+        root.addView(
+            videoScroll,
+            LinearLayout.LayoutParams(-1, dp(125))
+        )
 
         clipInfo = TextView(this).apply {
             text = "No clip selected"
@@ -213,6 +220,7 @@ class MainActivity : Activity() {
         videoPlayButton.setOnClickListener {
             toggleVideo()
         }
+
         root.addView(
             videoPlayButton,
             LinearLayout.LayoutParams(-1, dp(48))
@@ -223,48 +231,46 @@ class MainActivity : Activity() {
             progress = 0
         }
 
-        playbackBar.setOnSeekBarChangeListener(object :
-            SeekBar.OnSeekBarChangeListener {
+        playbackBar.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
 
-            override fun onProgressChanged(
-                seekBar: SeekBar?,
-                progress: Int,
-                fromUser: Boolean
-            ) {
-                if (fromUser &&
-                    selectedClipIndex >= 0 &&
-                    selectedClipIndex < clips.size
+                override fun onProgressChanged(
+                    seekBar: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
                 ) {
-                    val clip = clips[selectedClipIndex]
-                    val range = clip.trimEndMs - clip.trimStartMs
-
-                    val newPosition =
-                        clip.trimStartMs + (range * progress / 1000)
-
-                    positionLabel.text =
-                        "${newPosition / 1000}s / ${clip.trimEndMs / 1000}s"
-                }
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                if (selectedClipIndex >= 0 &&
-                    selectedClipIndex < clips.size
-                ) {
-                    val clip = clips[selectedClipIndex]
-
-                    if (clip.isVideo) {
+                    if (fromUser && selectedClipIndex in clips.indices) {
+                        val clip = clips[selectedClipIndex]
                         val range = clip.trimEndMs - clip.trimStartMs
-                        val newPosition =
-                            clip.trimStartMs +
-                            (range * playbackBar.progress / 1000)
 
-                        videoView.seekTo(newPosition.toInt())
+                        val newPosition =
+                            clip.trimStartMs + range * progress / 1000
+
+                        positionLabel.text =
+                            "${newPosition / 1000}s / ${clip.trimEndMs / 1000}s"
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    if (selectedClipIndex in clips.indices) {
+                        val clip = clips[selectedClipIndex]
+
+                        if (clip.isVideo) {
+                            val range =
+                                clip.trimEndMs - clip.trimStartMs
+
+                            val newPosition =
+                                clip.trimStartMs +
+                                range * playbackBar.progress / 1000
+
+                            videoView.seekTo(newPosition.toInt())
+                        }
                     }
                 }
             }
-        })
+        )
 
         root.addView(playbackBar)
 
@@ -282,6 +288,7 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(10), dp(6), dp(10))
             setBackgroundColor(Color.rgb(35, 35, 35))
         }
+
         root.addView(audioTrack)
 
         musicPlayButton = makeButton("PLAY MUSIC")
@@ -310,9 +317,9 @@ class MainActivity : Activity() {
     private fun makeButton(text: String): Button {
         return Button(this).apply {
             this.text = text
+            textSize = 12f
             setTextColor(whiteColor)
             setBackgroundColor(redColor)
-            textSize = 12f
         }
     }
 
@@ -337,6 +344,7 @@ class MainActivity : Activity() {
             first,
             LinearLayout.LayoutParams(0, dp(48), 1f)
         )
+
         row.addView(
             second,
             LinearLayout.LayoutParams(0, dp(48), 1f)
@@ -354,6 +362,7 @@ class MainActivity : Activity() {
                 arrayOf("image/*", "video/*")
             )
         }
+
         startActivityForResult(intent, 100)
     }
 
@@ -362,6 +371,7 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "audio/*"
         }
+
         startActivityForResult(intent, 101)
     }
 
@@ -403,7 +413,9 @@ class MainActivity : Activity() {
 
         cursor?.use {
             if (it.moveToFirst()) {
-                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val index =
+                    it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+
                 if (index >= 0) {
                     name = it.getString(index) ?: name
                 }
@@ -426,6 +438,31 @@ class MainActivity : Activity() {
             duration.coerceAtLeast(1000L)
         } catch (_: Exception) {
             5000L
+        }
+    }
+
+    private fun getThumbnail(clip: Clip): Bitmap? {
+        return try {
+            if (clip.isVideo) {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(this, clip.uri)
+
+                val bitmap = retriever.getFrameAtTime(
+                    clip.trimStartMs * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )
+
+                retriever.release()
+                bitmap
+            } else {
+                val stream = contentResolver.openInputStream(clip.uri)
+                val bitmap = stream?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                }
+                bitmap
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -457,23 +494,20 @@ class MainActivity : Activity() {
         videoTrack.removeAllViews()
 
         clips.forEachIndexed { index, clip ->
-            val label = if (clip.partLabel.isNotEmpty()) {
-                clip.partLabel
-            } else {
-                clip.name
-            }
 
-            val tile = Button(this).apply {
-                text = label
-                textSize = 11f
-                setTextColor(whiteColor)
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+
                 setBackgroundColor(
                     if (index == selectedClipIndex) {
                         redColor
                     } else {
-                        Color.DKGRAY
+                        Color.rgb(55, 55, 55)
                     }
                 )
+
                 setOnClickListener {
                     selectedClipIndex = index
                     renderVideoTrack()
@@ -481,9 +515,44 @@ class MainActivity : Activity() {
                 }
             }
 
+            val thumbnail = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(Color.BLACK)
+
+                val bitmap = getThumbnail(clip)
+
+                if (bitmap != null) {
+                    setImageBitmap(bitmap)
+                }
+            }
+
+            tile.addView(
+                thumbnail,
+                LinearLayout.LayoutParams(dp(130), dp(75))
+            )
+
+            val clipName = TextView(this).apply {
+                text = if (clip.partLabel.isNotEmpty()) {
+                    clip.partLabel
+                } else {
+                    clip.name
+                }
+
+                textSize = 10f
+                setTextColor(whiteColor)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+
+            tile.addView(
+                clipName,
+                LinearLayout.LayoutParams(dp(130), dp(25))
+            )
+
             videoTrack.addView(
                 tile,
-                LinearLayout.LayoutParams(dp(180), dp(55))
+                LinearLayout.LayoutParams(dp(140), dp(110))
             )
         }
     }
@@ -492,16 +561,16 @@ class MainActivity : Activity() {
         videoView.stopPlayback()
         imageView.setImageURI(null)
 
-        if (selectedClipIndex < 0 ||
-            selectedClipIndex >= clips.size
-        ) {
+        if (selectedClipIndex !in clips.indices) {
             imageView.visibility = View.GONE
             videoView.visibility = View.GONE
             previewMessage.visibility = View.VISIBLE
+
             clipInfo.text = "No clip selected"
             videoPlayButton.text = "PLAY VIDEO"
             playbackBar.progress = 0
             positionLabel.text = "0s / 0s"
+
             return
         }
 
@@ -516,11 +585,14 @@ class MainActivity : Activity() {
         if (clip.isVideo) {
             imageView.visibility = View.GONE
             videoView.visibility = View.VISIBLE
+
             videoView.setVideoURI(clip.uri)
 
             videoView.setOnPreparedListener {
                 videoView.seekTo(clip.trimStartMs.toInt())
+
                 videoPlayButton.text = "PLAY VIDEO"
+
                 positionLabel.text =
                     "${clip.trimStartMs / 1000}s / ${clip.trimEndMs / 1000}s"
             }
@@ -528,6 +600,7 @@ class MainActivity : Activity() {
         } else {
             videoView.visibility = View.GONE
             imageView.visibility = View.VISIBLE
+
             imageView.setImageURI(clip.uri)
 
             videoPlayButton.text = "PHOTOS DON'T PLAY"
@@ -536,9 +609,7 @@ class MainActivity : Activity() {
     }
 
     private fun splitClip() {
-        if (selectedClipIndex < 0 ||
-            selectedClipIndex >= clips.size
-        ) {
+        if (selectedClipIndex !in clips.indices) {
             toast("Select a clip first")
             return
         }
@@ -577,9 +648,7 @@ class MainActivity : Activity() {
     }
 
     private fun deleteClip() {
-        if (selectedClipIndex < 0 ||
-            selectedClipIndex >= clips.size
-        ) {
+        if (selectedClipIndex !in clips.indices) {
             toast("Select a clip first")
             return
         }
@@ -600,9 +669,7 @@ class MainActivity : Activity() {
         startChange: Long,
         endChange: Long
     ) {
-        if (selectedClipIndex < 0 ||
-            selectedClipIndex >= clips.size
-        ) {
+        if (selectedClipIndex !in clips.indices) {
             toast("Select a clip first")
             return
         }
@@ -623,9 +690,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggleVideo() {
-        if (selectedClipIndex < 0 ||
-            selectedClipIndex >= clips.size
-        ) {
+        if (selectedClipIndex !in clips.indices) {
             toast("Select a video first")
             return
         }
@@ -656,13 +721,12 @@ class MainActivity : Activity() {
         try {
             mediaPlayer?.release()
             mediaPlayer = null
-
-            musicName = getMediaName(uri)
+            musicPrepared = false
 
             audioTrack.removeAllViews()
-
+            
             val musicTile = TextView(this).apply {
-                text = musicName
+                text = getMediaName(uri)
                 textSize = 14f
                 setTextColor(whiteColor)
                 setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -677,6 +741,7 @@ class MainActivity : Activity() {
                 setDataSource(this@MainActivity, uri)
 
                 setOnPreparedListener { player ->
+                    musicPrepared = true
                     player.start()
                     musicPlayButton.text = "PAUSE MUSIC"
                 }
@@ -686,7 +751,8 @@ class MainActivity : Activity() {
                 }
 
                 setOnErrorListener { _, _, _ ->
-                    toast("Unable to play this music file")
+                    musicPrepared = false
+                    toast("Unable to play music")
                     musicPlayButton.text = "PLAY MUSIC"
                     true
                 }
@@ -704,6 +770,11 @@ class MainActivity : Activity() {
     private fun toggleMusic() {
         val player = mediaPlayer ?: return
 
+        if (!musicPrepared) {
+            toast("Music is still loading")
+            return
+        }
+
         if (player.isPlaying) {
             player.pause()
             musicPlayButton.text = "PLAY MUSIC"
@@ -717,7 +788,7 @@ class MainActivity : Activity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-        override fun onDestroy() {
+    override fun onDestroy() {
         handler.removeCallbacks(playbackUpdater)
 
         try {
