@@ -5,9 +5,10 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.database.Cursor
+import android.provider.OpenableColumns
 import android.graphics.Color
 import android.view.Gravity
-import android.view.View
 import android.widget.*
 
 class MainActivity : Activity() {
@@ -19,14 +20,15 @@ class MainActivity : Activity() {
     private val gray = Color.LTGRAY
 
     private lateinit var preview: FrameLayout
+    private lateinit var videoTrack: LinearLayout
+
     private val PICK_MEDIA_REQUEST = 100
+    private var clipCount = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         window.statusBarColor = bgColor
         window.navigationBarColor = bgColor
-
         showEditor()
     }
 
@@ -55,7 +57,6 @@ class MainActivity : Activity() {
                 arrayOf("image/*", "video/*")
             )
         }
-
         startActivityForResult(intent, PICK_MEDIA_REQUEST)
     }
 
@@ -70,23 +71,42 @@ class MainActivity : Activity() {
         if (requestCode == PICK_MEDIA_REQUEST &&
             resultCode == RESULT_OK
         ) {
-            val mediaUri: Uri? = data?.data
-
+            val mediaUri = data?.data
             if (mediaUri != null) {
                 showMedia(mediaUri)
             }
         }
     }
 
+    private fun getMediaName(uri: Uri): String {
+        var name = "Media clip"
+        val cursor: Cursor? = contentResolver.query(
+            uri,
+            null,
+            null,
+            null,
+            null
+        )
+
+        cursor?.use {
+            if (it.moveToFirst()) {
+                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) {
+                    name = it.getString(index) ?: name
+                }
+            }
+        }
+        return name
+    }
+
     private fun showMedia(uri: Uri) {
         val mimeType = contentResolver.getType(uri)
+        val mediaName = getMediaName(uri)
 
         preview.removeAllViews()
 
         if (mimeType?.startsWith("video/") == true) {
-
             val video = VideoView(this)
-
             video.setVideoURI(uri)
 
             val controller = MediaController(this)
@@ -95,38 +115,59 @@ class MainActivity : Activity() {
 
             preview.addView(
                 video,
-                FrameLayout.LayoutParams(
-                    -1, -1
-                )
+                FrameLayout.LayoutParams(-1, -1)
             )
-
             video.start()
 
         } else if (mimeType?.startsWith("image/") == true) {
-
             val image = ImageView(this)
-
             image.setImageURI(uri)
             image.scaleType = ImageView.ScaleType.FIT_CENTER
 
             preview.addView(
                 image,
-                FrameLayout.LayoutParams(
-                    -1, -1
-                )
+                FrameLayout.LayoutParams(-1, -1)
             )
-
         } else {
             Toast.makeText(
                 this,
                 "Unsupported media type",
                 Toast.LENGTH_SHORT
             ).show()
+            return
         }
+
+        addTimelineClip(mediaName)
+
+        Toast.makeText(
+            this,
+            "Clip added to timeline!",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun addTimelineClip(name: String) {
+        clipCount++
+
+        val clip = makeText(
+            "▶  $clipCount. $name",
+            12f,
+            white,
+            true
+        )
+
+        clip.setBackgroundColor(red)
+
+        val params = LinearLayout.LayoutParams(
+            -2,
+            -2
+        )
+        params.setMargins(5, 5, 5, 5)
+
+        videoTrack.addView(clip, params)
     }
 
     private fun showEditor() {
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor)
@@ -142,12 +183,10 @@ class MainActivity : Activity() {
             makeText("EXIT 7", 23f, red, true),
             LinearLayout.LayoutParams(0, -2, 1f)
         )
-
         header.addView(makeText("AI STUDIO", 17f, white, true))
         header.addView(makeText("⚙", 24f, white))
 
         root.addView(header)
-
         root.addView(
             makeText("MY MUSIC VIDEO PROJECT", 13f, gray, true)
         )
@@ -193,21 +232,26 @@ class MainActivity : Activity() {
 
         timeline.addView(makeText("VIDEO TRACK", 11f, gray))
 
+        videoTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val trackScroll = HorizontalScrollView(this)
+        trackScroll.addView(videoTrack)
+        timeline.addView(trackScroll)
+
         val addVideo = makeText(
             "＋  ADD VIDEO OR PHOTO",
             14f,
             white,
             true
         )
-
         addVideo.setOnClickListener {
             addMedia()
         }
-
         timeline.addView(addVideo)
 
         timeline.addView(makeText("AUDIO TRACK", 11f, gray))
-
         timeline.addView(
             makeText("＋  ADD MUSIC OR SOUND", 14f, red, true)
         )
@@ -222,7 +266,6 @@ class MainActivity : Activity() {
         )
 
         val toolsScroll = HorizontalScrollView(this)
-
         val toolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -245,7 +288,6 @@ class MainActivity : Activity() {
 
             val params = LinearLayout.LayoutParams(-2, -2)
             params.setMargins(4, 4, 4, 4)
-
             toolsRow.addView(tool, params)
         }
 
