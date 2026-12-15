@@ -707,6 +707,15 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(dp(200), dp(55))
         )
     }
+private fun toggleMusic() {
+    val player = mediaPlayer ?: return
 
-    private fun toggleMusic() {
-        val player = mediaPlayer
+    if (player.isPlaying) {
+        player.pause()
+        musicPlayButton.text = "PLAY MUSIC"
+    } else {
+        player.start()
+        musicPlayButton.text = "PAUSE MUSIC"
+    }
+}
+    
