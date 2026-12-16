@@ -15,6 +15,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -291,35 +292,111 @@ class MainActivity : Activity() {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Reference-style editor layout (Exit 7 red/black branding).
+    // Fixed, non-scrolling screen: top bar / preview / transport /
+    // timeline / tool panel / bottom tool bar. All editing actions wire
+    // to the same functions as before; only the layout changed.
+    // ------------------------------------------------------------------
+
+    private val barColor = Color.rgb(22, 22, 24)
+    private val panelBgColor = Color.rgb(27, 27, 29)
+    private val tileBgColor = Color.rgb(38, 38, 40)
+    private val grayTextColor = Color.rgb(170, 170, 175)
+
+    private fun roundedBg(color: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(color)
+        }
+
     private fun buildInterface() {
+        window.statusBarColor = bgColor
+        window.navigationBarColor = barColor
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor)
-            setPadding(dp(12), dp(12), dp(12), dp(35))
         }
 
-        val scroll = ScrollView(this)
-        scroll.addView(root)
+        // ---------------- Top bar ----------------
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(barColor)
+            setPadding(dp(6), dp(4), dp(10), dp(4))
+        }
 
-        val title = TextView(this).apply {
-            text = "EXIT 7 AI STUDIO"
-            textSize = 25f
-            setTextColor(redColor)
+        val closeButton = TextView(this).apply {
+            text = "✕"
+            textSize = 19f
+            setTextColor(whiteColor)
             gravity = Gravity.CENTER
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(12), 0, dp(16))
+            setOnClickListener { confirmCloseEditor() }
         }
-        root.addView(title)
+        topBar.addView(closeButton, LinearLayout.LayoutParams(dp(42), dp(42)))
 
+        val searchButton = TextView(this).apply {
+            text = "⌕"
+            textSize = 24f
+            setTextColor(whiteColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { comingSoon("Search") }
+        }
+        topBar.addView(searchButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+        val topSpacer = View(this)
+        topBar.addView(topSpacer, LinearLayout.LayoutParams(0, dp(42), 1f))
+
+        val qualityPill = TextView(this).apply {
+            text = "HD  ▾"
+            textSize = 13f
+            setTextColor(whiteColor)
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(tileBgColor, 10)
+            setOnClickListener {
+                toast("Export quality options are coming with Export")
+            }
+        }
+        topBar.addView(
+            qualityPill,
+            LinearLayout.LayoutParams(dp(76), dp(36)).apply {
+                rightMargin = dp(8)
+            }
+        )
+
+        val exportButton = Button(this).apply {
+            text = "Export"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(whiteColor)
+            setTypeface(null, Typeface.BOLD)
+            background = roundedBg(redColor, 18)
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { showExportComingNext() }
+        }
+        topBar.addView(exportButton, LinearLayout.LayoutParams(dp(92), dp(36)))
+
+        root.addView(topBar, LinearLayout.LayoutParams(-1, dp(50)))
+
+        // ---------------- Preview ----------------
         previewFrame = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
+            setOnClickListener {
+                if (clips.isEmpty()) pickMedia()
+            }
         }
 
         previewMessage = TextView(this).apply {
-            text = "YOUR VIDEO PREVIEW"
-            textSize = 18f
-            setTextColor(whiteColor)
+            text = "＋\nTap to add photo or video"
+            textSize = 16f
+            setTextColor(grayTextColor)
             gravity = Gravity.CENTER
+            setLineSpacing(dp(6).toFloat(), 1f)
         }
 
         videoSurface = SurfaceView(this).apply {
@@ -369,101 +446,114 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(-1, -1)
         )
 
+        // Preview takes all leftover height (about 40-50% of the screen).
         root.addView(
             previewFrame,
-            LinearLayout.LayoutParams(-1, dp(230))
+            LinearLayout.LayoutParams(-1, 0, 1f)
         )
 
-        root.addView(sectionTitle("IMPORT MEDIA"))
-
-        addButtonRow(
-            root, "ADD PHOTO / VIDEO", "ADD MUSIC",
-            { pickMedia() }, { pickMusic() }
-        )
-
-        root.addView(sectionTitle("MULTI-TRACK TIMELINE"))
-
-        photoTrack = createTrackLane(root, "PHOTO")
-        videoTrack = createTrackLane(root, "VIDEO")
-        audioTrack = createTrackLane(root, "AUDIO")
-        textTrack = createTrackLane(root, "TEXT")
-        effectsTrack = createTrackLane(root, "EFFECTS")
-
-        clipInfo = TextView(this).apply {
-            text = "Select a clip to edit"
-            textSize = 14f
-            setTextColor(whiteColor)
-            setPadding(dp(6), dp(10), dp(6), dp(10))
+        // ---------------- Transport row ----------------
+        val transport = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(barColor)
+            setPadding(dp(8), dp(2), dp(10), dp(2))
         }
-        root.addView(clipInfo)
 
-        root.addView(sectionTitle("TEXT TOOLS"))
+        val expandButton = TextView(this).apply {
+            text = "⛶"
+            textSize = 19f
+            setTextColor(whiteColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { comingSoon("Fullscreen preview") }
+        }
+        transport.addView(expandButton, LinearLayout.LayoutParams(dp(42), dp(42)))
 
-        addButtonRow(
-            root, "ADD TEXT", "EDIT SELECTED TEXT",
-            { showTextEditor(-1) },
-            { editSelectedText() }
+        val transportSpacerLeft = View(this)
+        transport.addView(
+            transportSpacerLeft,
+            LinearLayout.LayoutParams(0, dp(42), 1f)
         )
 
-        addButtonRow(
-            root, "DELETE TEXT", "CLEAR TEXT PREVIEW",
-            { deleteSelectedText() },
-            { updateTextOverlay(selectedClipIndex, 0L, true) }
+        projectPlayButton = Button(this).apply {
+            text = "▶  PLAY PROJECT"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.BLACK)
+            setTypeface(null, Typeface.BOLD)
+            background = roundedBg(whiteColor, 20)
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { toggleProjectPlayback() }
+        }
+        transport.addView(
+            projectPlayButton,
+            LinearLayout.LayoutParams(dp(172), dp(38))
         )
 
-        root.addView(sectionTitle("EFFECTS TOOLS"))
-
-        addButtonRow(
-            root, "ADD EFFECT", "EDIT SELECTED EFFECT",
-            { showEffectEditor(-1) },
-            { editSelectedEffect() }
+        val transportSpacerRight = View(this)
+        transport.addView(
+            transportSpacerRight,
+            LinearLayout.LayoutParams(0, dp(42), 1f)
         )
 
-        addButtonRow(
-            root, "DELETE EFFECT", "CLEAR EFFECT PREVIEW",
-            { deleteSelectedEffect() },
-            { updateEffectOverlay(selectedClipIndex, 0L, true) }
-        )
+        val undoButton = TextView(this).apply {
+            text = "↩"
+            textSize = 20f
+            setTextColor(grayTextColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { toast("Undo is coming next") }
+        }
+        transport.addView(undoButton, LinearLayout.LayoutParams(dp(40), dp(42)))
 
-        root.addView(sectionTitle("CLIP EDITING"))
+        val redoButton = TextView(this).apply {
+            text = "↪"
+            textSize = 20f
+            setTextColor(grayTextColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { toast("Redo is coming next") }
+        }
+        transport.addView(redoButton, LinearLayout.LayoutParams(dp(40), dp(42)))
 
-        addButtonRow(
-            root, "SPLIT CLIP", "DELETE CLIP",
-            { splitClip() }, { deleteClip() }
-        )
+        root.addView(transport, LinearLayout.LayoutParams(-1, dp(46)))
 
-        addButtonRow(
-            root, "START -1 SEC", "START +1 SEC",
-            { adjustTrim(-1000L, 0L) },
-            { adjustTrim(1000L, 0L) }
-        )
+        // Time readout + timeline ruler, like the reference editor.
+        val rulerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(barColor)
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+        }
 
-        addButtonRow(
-            root, "END -1 SEC", "END +1 SEC",
-            { adjustTrim(0L, -1000L) },
-            { adjustTrim(0L, 1000L) }
-        )
+        positionLabel = TextView(this).apply {
+            text = "00:00 / 00:00"
+            textSize = 11f
+            setTextColor(whiteColor)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        rulerRow.addView(positionLabel, LinearLayout.LayoutParams(dp(104), dp(20)))
 
-        root.addView(sectionTitle("PHOTO DURATION"))
+        val ruler = TextView(this).apply {
+            text = "00:00      •      00:01      •      00:02      •      00:03      •      00:04"
+            textSize = 10f
+            setTextColor(grayTextColor)
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        rulerRow.addView(ruler, LinearLayout.LayoutParams(0, dp(20), 1f))
 
-        addButtonRow(
-            root, "PHOTO -1 SEC", "PHOTO +1 SEC",
-            { adjustPhotoDuration(-1000L) },
-            { adjustPhotoDuration(1000L) }
-        )
-
-        root.addView(sectionTitle("VIDEO PLAYBACK"))
-
-        videoPlayButton = makeButton("PLAY VIDEO")
-        videoPlayButton.setOnClickListener { toggleVideo() }
-        root.addView(
-            videoPlayButton,
-            LinearLayout.LayoutParams(-1, dp(48))
-        )
+        root.addView(rulerRow, LinearLayout.LayoutParams(-1, dp(24)))
 
         playbackBar = SeekBar(this).apply {
             max = 1000
             progress = 0
+            setBackgroundColor(barColor)
+            setPadding(dp(14), 0, dp(14), 0)
+            progressTintList =
+                android.content.res.ColorStateList.valueOf(redColor)
+            thumbTintList =
+                android.content.res.ColorStateList.valueOf(whiteColor)
         }
 
         playbackBar.setOnSeekBarChangeListener(
@@ -517,98 +607,958 @@ class MainActivity : Activity() {
                 }
             }
         )
-        root.addView(playbackBar)
+        root.addView(playbackBar, LinearLayout.LayoutParams(-1, dp(26)))
 
-        positionLabel = TextView(this).apply {
-            text = "0s / 0s"
+        clipInfo = TextView(this).apply {
+            text = "Select a clip to edit"
+            textSize = 11f
+            setTextColor(grayTextColor)
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setBackgroundColor(barColor)
+            setPadding(dp(12), dp(2), dp(12), dp(4))
+        }
+        root.addView(clipInfo, LinearLayout.LayoutParams(-1, dp(22)))
+
+        // Quick tiles beside the timeline, like the reference editor.
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.rgb(19, 19, 21))
+            setPadding(dp(10), dp(6), dp(10), dp(2))
+        }
+
+        fun quickTile(iconText: String, label: String, badge: String?) {
+            val tileView = FrameLayout(this).apply {
+                background = roundedBg(tileBgColor, 10)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { comingSoon(label) }
+            }
+            val inner = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            val icon = TextView(this).apply {
+                text = iconText
+                textSize = 17f
+                setTextColor(whiteColor)
+                gravity = Gravity.CENTER
+            }
+            inner.addView(icon, LinearLayout.LayoutParams(-1, dp(26)))
+            val tileLabel = TextView(this).apply {
+                text = label
+                textSize = 10f
+                setTextColor(whiteColor)
+                gravity = Gravity.CENTER
+            }
+            inner.addView(tileLabel, LinearLayout.LayoutParams(-1, dp(15)))
+            tileView.addView(inner, FrameLayout.LayoutParams(-1, -1))
+            if (badge != null) {
+                val badgeView = TextView(this).apply {
+                    text = badge
+                    textSize = 9f
+                    setTextColor(whiteColor)
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = roundedBg(Color.rgb(240, 130, 20), 8)
+                    setPadding(dp(6), dp(1), dp(6), dp(1))
+                }
+                tileView.addView(
+                    badgeView,
+                    FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+                )
+            }
+            quickRow.addView(
+                tileView,
+                LinearLayout.LayoutParams(dp(72), dp(52)).apply {
+                    rightMargin = dp(8)
+                }
+            )
+        }
+
+        quickTile("🔇", "Mute clip", null)
+        quickTile("✂", "AI clipper", "New")
+        quickTile("🖼", "Cover", null)
+
+        root.addView(quickRow, LinearLayout.LayoutParams(-1, dp(60)))
+
+        // ---------------- Timeline ----------------
+        val timelineWrap = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(19, 19, 21))
+            setPadding(0, dp(6), 0, dp(2))
+        }
+
+        val lanes = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        videoTrack = createTrackLane(lanes, "VIDEO")
+        photoTrack = createTrackLane(lanes, "PHOTO")
+        textTrack = createTrackLane(lanes, "TEXT")
+        effectsTrack = createTrackLane(lanes, "EFFECTS")
+        audioTrack = createTrackLane(lanes, "AUDIO")
+
+        timelineWrap.addView(
+            lanes,
+            FrameLayout.LayoutParams(-1, -2)
+        )
+
+        // Playhead: fixed line at the start of the clips, reference-style.
+        val playhead = View(this).apply {
+            setBackgroundColor(whiteColor)
+            isClickable = false
+            isFocusable = false
+        }
+        timelineWrap.addView(
+            playhead,
+            FrameLayout.LayoutParams(dp(2), -1).apply {
+                leftMargin = dp(56)
+                topMargin = dp(2)
+                bottomMargin = dp(2)
+            }
+        )
+
+        val playheadHandle = TextView(this).apply {
+            text = "▼"
+            textSize = 10f
             setTextColor(whiteColor)
             gravity = Gravity.CENTER
+            isClickable = false
+            isFocusable = false
         }
-        root.addView(positionLabel)
+        timelineWrap.addView(
+            playheadHandle,
+            FrameLayout.LayoutParams(dp(18), dp(14)).apply {
+                leftMargin = dp(48)
+            }
+        )
 
-        root.addView(sectionTitle("MUSIC TRIMMING"))
+        root.addView(timelineWrap, LinearLayout.LayoutParams(-1, -2))
 
+        // ---------------- Tool panel (slides above bottom bar) ----------------
+        val toolPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(panelBgColor)
+            setPadding(dp(10), dp(4), dp(10), dp(8))
+            visibility = View.GONE
+        }
+
+        val panelHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val panelTitle = TextView(this).apply {
+            text = ""
+            textSize = 14f
+            setTextColor(whiteColor)
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val panelPages = mutableMapOf<String, LinearLayout>()
+        var openPanelName: String? = null
+        val toolButtons = mutableMapOf<String, LinearLayout>()
+
+        fun refreshToolSelection() {
+            toolButtons.forEach { (name, button) ->
+                val selected = name == openPanelName
+                val icon = button.getChildAt(0) as TextView
+                val label = button.getChildAt(1) as TextView
+                icon.setTextColor(if (selected) redColor else whiteColor)
+                label.setTextColor(
+                    if (selected) redColor else grayTextColor
+                )
+            }
+        }
+
+        fun hideToolPanel() {
+            openPanelName = null
+            toolPanel.visibility = View.GONE
+            refreshToolSelection()
+        }
+
+        fun showToolPanel(name: String) {
+            if (openPanelName == name) {
+                hideToolPanel()
+                return
+            }
+            openPanelName = name
+            panelTitle.text = name
+            panelPages.forEach { (pageName, page) ->
+                page.visibility =
+                    if (pageName == name) View.VISIBLE else View.GONE
+            }
+            toolPanel.visibility = View.VISIBLE
+            refreshToolSelection()
+        }
+
+        openToolPanel = { name -> showToolPanel(name) }
+
+        val panelBack = TextView(this).apply {
+            text = "‹"
+            textSize = 26f
+            setTextColor(whiteColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { hideToolPanel() }
+        }
+        panelHeader.addView(panelBack, LinearLayout.LayoutParams(dp(38), dp(36)))
+        panelHeader.addView(panelTitle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        val panelClose = TextView(this).apply {
+            text = "✕"
+            textSize = 15f
+            setTextColor(grayTextColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { hideToolPanel() }
+        }
+        panelHeader.addView(panelClose, LinearLayout.LayoutParams(dp(38), dp(36)))
+        toolPanel.addView(panelHeader, LinearLayout.LayoutParams(-1, dp(36)))
+
+        val panelContent = FrameLayout(this)
+        toolPanel.addView(panelContent, LinearLayout.LayoutParams(-1, -2))
+
+        fun panelPage(name: String): LinearLayout {
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            panelPages[name] = page
+            panelContent.addView(page, FrameLayout.LayoutParams(-1, -2))
+            return page
+        }
+
+        // Edit panel
+        val editPage = panelPage("Edit")
+        videoPlayButton = makeButton("PLAY VIDEO")
+        videoPlayButton.setOnClickListener { toggleVideo() }
+        addTileRow(editPage, listOf(
+            tile("✂  Split") { splitClip() },
+            tile("🗑  Delete") { deleteClip() }
+        ), videoPlayButton)
+        addTileRow(editPage, listOf(
+            tile("Start −1s") { adjustTrim(-1000L, 0L) },
+            tile("Start +1s") { adjustTrim(1000L, 0L) },
+            tile("End −1s") { adjustTrim(0L, -1000L) },
+            tile("End +1s") { adjustTrim(0L, 1000L) }
+        ))
+
+        // Audio panel
+        val audioPage = panelPage("Audio")
         musicInfo = TextView(this).apply {
             text = "No music loaded"
-            setTextColor(whiteColor)
-            setPadding(dp(6), dp(8), dp(6), dp(8))
+            textSize = 12f
+            setTextColor(grayTextColor)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(4), dp(2), dp(4), dp(4))
         }
-        root.addView(musicInfo)
-
-        addButtonRow(
-            root, "MUSIC START -1", "MUSIC START +1",
-            { adjustMusicTrim(-1000L, 0L) },
-            { adjustMusicTrim(1000L, 0L) }
-        )
-
-        addButtonRow(
-            root, "MUSIC END -1", "MUSIC END +1",
-            { adjustMusicTrim(0L, -1000L) },
-            { adjustMusicTrim(0L, 1000L) }
-        )
-
-        addButtonRow(
-            root, "FIT PHOTOS TO MUSIC", "FIT MUSIC TO PHOTOS",
-            { fitPhotosToMusic() },
-            { fitMusicToPhotos() }
-        )
-
-        root.addView(sectionTitle("LIVE AUDIO WAVEFORM"))
+        audioPage.addView(musicInfo, LinearLayout.LayoutParams(-1, dp(22)))
 
         waveformView = WaveformView(this)
-        root.addView(
-            waveformView,
-            LinearLayout.LayoutParams(-1, dp(90))
-        )
+        audioPage.addView(waveformView, LinearLayout.LayoutParams(-1, dp(44)))
 
         musicPlayButton = makeButton("PLAY MUSIC")
         musicPlayButton.setOnClickListener { toggleMusic() }
-        root.addView(
-            musicPlayButton,
-            LinearLayout.LayoutParams(-1, dp(48))
-        )
+        addTileRow(audioPage, listOf(
+            tile("♫  Add music") { pickMusic() }
+        ), musicPlayButton)
+        addTileRow(audioPage, listOf(
+            tile("Music start −1s") { adjustMusicTrim(-1000L, 0L) },
+            tile("Music start +1s") { adjustMusicTrim(1000L, 0L) }
+        ))
+        addTileRow(audioPage, listOf(
+            tile("Music end −1s") { adjustMusicTrim(0L, -1000L) },
+            tile("Music end +1s") { adjustMusicTrim(0L, 1000L) }
+        ))
 
-        projectPlayButton = makeButton("PLAY PROJECT")
-        projectPlayButton.setOnClickListener {
-            toggleProjectPlayback()
+        // Text panel
+        val textPage = panelPage("Text")
+        addTileRow(textPage, listOf(
+            tile("T  Add text") { showTextEditor(-1) },
+            tile("✎  Edit text") { editSelectedText() }
+        ))
+        addTileRow(textPage, listOf(
+            tile("🗑  Delete text") { deleteSelectedText() },
+            tile("Clear preview") {
+                updateTextOverlay(selectedClipIndex, 0L, true)
+            }
+        ))
+
+        // Overlay / add-media panel
+        val overlayPage = panelPage("Overlay")
+        addTileRow(overlayPage, listOf(
+            tile("＋  Photo / video") { pickMedia() },
+            tile("♫  Music") { pickMusic() }
+        ))
+
+        // Effects panel
+        val effectsPage = panelPage("Effects")
+        addTileRow(effectsPage, listOf(
+            tile("✨  Add effect") { showEffectEditor(-1) },
+            tile("✎  Edit effect") { editSelectedEffect() }
+        ))
+        addTileRow(effectsPage, listOf(
+            tile("🗑  Delete effect") { deleteSelectedEffect() },
+            tile("Clear preview") {
+                updateEffectOverlay(selectedClipIndex, 0L, true)
+            }
+        ))
+
+        // Adjust panel
+        val adjustPage = panelPage("Adjust")
+        addTileRow(adjustPage, listOf(
+            tile("Photo −1s") { adjustPhotoDuration(-1000L) },
+            tile("Photo +1s") { adjustPhotoDuration(1000L) }
+        ))
+        addTileRow(adjustPage, listOf(
+            tile("Fit photos to music") { fitPhotosToMusic() },
+            tile("Fit music to photos") { fitMusicToPhotos() }
+        ))
+
+        // Captions panel (captions are text clips in this editor)
+        val captionsPage = panelPage("Captions")
+        addTileRow(captionsPage, listOf(
+            tile("CC  Add caption") { showTextEditor(-1) },
+            tile("✎  Edit caption") { editSelectedText() }
+        ))
+        addTileRow(captionsPage, listOf(
+            tile("🗑  Delete caption") { deleteSelectedText() },
+            tile("Clear preview") {
+                updateTextOverlay(selectedClipIndex, 0L, true)
+            }
+        ))
+
+        // Filters panel (color filters live in the effect editor)
+        val filtersPage = panelPage("Filters")
+        addTileRow(filtersPage, listOf(
+            tile("🎨  Add filter") { showEffectEditor(-1) },
+            tile("✎  Edit filter") { editSelectedEffect() }
+        ))
+        addTileRow(filtersPage, listOf(
+            tile("🗑  Delete filter") { deleteSelectedEffect() },
+            tile("Clear preview") {
+                updateEffectOverlay(selectedClipIndex, 0L, true)
+            }
+        ))
+
+        root.addView(toolPanel, LinearLayout.LayoutParams(-1, -2))
+
+        // ---------------- Bottom tool bar ----------------
+        val bottomScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(barColor)
         }
-        root.addView(
-            projectPlayButton,
-            LinearLayout.LayoutParams(-1, dp(48))
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(6))
+        }
+
+        val tools = listOf(
+            "✂" to "Edit",
+            "♫" to "Audio",
+            "T" to "Text",
+            "✨" to "Effects",
+            "🖼" to "Overlay",
+            "CC" to "Captions",
+            "🎨" to "Filters",
+            "🎚" to "Adjust",
+            "😀" to "Stickers",
+            "📝" to "Transcript",
+            "▢" to "Aspect ratio",
+            "▦" to "Background",
+            "🎞" to "Templates"
         )
 
-        setContentView(scroll)
+        tools.forEach { (iconText, name) ->
+            val toolButton = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(4), dp(2), dp(2))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (panelPages.containsKey(name)) {
+                        showToolPanel(name)
+                    } else {
+                        comingSoon(name)
+                    }
+                }
+            }
+
+            val icon = TextView(this).apply {
+                text = iconText
+                textSize = 20f
+                setTextColor(whiteColor)
+                gravity = Gravity.CENTER
+            }
+            toolButton.addView(icon, LinearLayout.LayoutParams(-1, dp(30)))
+
+            val label = TextView(this).apply {
+                text = name
+                textSize = 10f
+                setTextColor(grayTextColor)
+                gravity = Gravity.CENTER
+            }
+            toolButton.addView(label, LinearLayout.LayoutParams(-1, dp(16)))
+
+            toolButtons[name] = toolButton
+            bottomBar.addView(
+                toolButton,
+                LinearLayout.LayoutParams(dp(62), dp(54))
+            )
+        }
+
+        bottomScroll.addView(
+            bottomBar,
+            FrameLayout.LayoutParams(-2, -2)
+        )
+        root.addView(bottomScroll, LinearLayout.LayoutParams(-1, dp(64)))
+
+        editorRoot = root
+
+        renderTimeline()
+        addEmptyTrackLabel(audioTrack, "＋ Add audio")
+
+        // App opens on the home screen; editor is one tap away.
+        showHome()
+    }
+
+    // ------------------------------------------------------------------
+    // Home screen (layout structure matched to Lewis's reference
+    // screenshot; Exit 7 red/black branding, no third-party assets).
+    // One Activity: home view and editor view swap via setContentView.
+    // ------------------------------------------------------------------
+
+    private lateinit var editorRoot: View
+    private var editorVisible = false
+    private var openToolPanel: ((String) -> Unit)? = null
+
+    private fun showEditor() {
+        editorVisible = true
+        setContentView(editorRoot)
+    }
+
+    private fun showHome() {
+        editorVisible = false
+        setContentView(buildHomeView())
+    }
+
+    override fun onBackPressed() {
+        if (editorVisible) {
+            showHome()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    private fun pickPhoto() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(intent, 100)
+    }
+
+    private fun comingSoon(feature: String) {
+        toast("$feature is coming soon to Exit 7 AI Studio")
+    }
+
+    private fun buildHomeView(): View {
+        window.statusBarColor = Color.rgb(120, 10, 18)
+        window.navigationBarColor = whiteColor
+
+        val homeRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(whiteColor)
+        }
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(whiteColor)
+        }
+        scroll.addView(content, FrameLayout.LayoutParams(-1, -2))
+        homeRoot.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // ---- Colored header ----
+        val header = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.rgb(190, 18, 30),
+                    Color.rgb(90, 8, 16),
+                    Color.rgb(12, 12, 14)
+                )
+            )
+        }
+
+        val headerTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(6))
+        }
+
+        val proPill = TextView(this).apply {
+            text = "◆  EXIT 7 • Free AI music videos"
+            textSize = 12f
+            setTextColor(whiteColor)
+            gravity = Gravity.CENTER
+            background = roundedBg(Color.argb(70, 0, 0, 0), 18)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        headerTop.addView(proPill, LinearLayout.LayoutParams(-2, dp(36)))
+
+        val headerSpacer = View(this)
+        headerTop.addView(headerSpacer, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        val searchButton = TextView(this).apply {
+            text = "⌕"
+            textSize = 22f
+            setTextColor(whiteColor)
+            gravity = Gravity.CENTER
+            background = roundedBg(Color.argb(70, 0, 0, 0), 21)
+            setOnClickListener { comingSoon("Search") }
+        }
+        headerTop.addView(searchButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+        header.addView(
+            headerTop,
+            FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        )
+
+        val headline = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(64))
+        }
+
+        val headlineSmall = TextView(this).apply {
+            text = "EXIT 7 AI STUDIO"
+            textSize = 13f
+            setTextColor(Color.rgb(255, 190, 195))
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.1f
+        }
+        headline.addView(headlineSmall)
+
+        val headlineBig = TextView(this).apply {
+            text = "Your music video\nin one tap  ›"
+            textSize = 30f
+            setTextColor(whiteColor)
+            setTypeface(null, Typeface.BOLD)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, dp(4), 0, 0)
+        }
+        headline.addView(headlineBig)
+
+        header.addView(
+            headline,
+            FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        )
+
+        content.addView(header, LinearLayout.LayoutParams(-1, dp(292)))
+
+        // ---- New video / Edit photo cards (overlap the header) ----
+        val cardsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), 0, dp(16), 0)
+        }
+
+        fun homeCard(
+            iconText: String,
+            label: String,
+            badge: String?,
+            action: () -> Unit
+        ): FrameLayout {
+            val card = FrameLayout(this).apply {
+                background = roundedBg(Color.rgb(245, 245, 247), 18)
+                isClickable = true
+                isFocusable = true
+                elevation = dp(3).toFloat()
+                setOnClickListener { action() }
+            }
+
+            val inner = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+
+            val icon = TextView(this).apply {
+                text = iconText
+                textSize = 22f
+                setTextColor(whiteColor)
+                gravity = Gravity.CENTER
+                background = roundedBg(Color.rgb(18, 18, 20), 10)
+            }
+            inner.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+            val cardLabel = TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.rgb(18, 18, 20))
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, 0)
+            }
+            inner.addView(cardLabel)
+
+            card.addView(inner, FrameLayout.LayoutParams(-1, -1))
+
+            if (badge != null) {
+                val badgeView = TextView(this).apply {
+                    text = badge
+                    textSize = 10f
+                    setTextColor(Color.rgb(60, 60, 65))
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = roundedBg(whiteColor, 10)
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                }
+                card.addView(
+                    badgeView,
+                    FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+                        .apply {
+                            topMargin = dp(8)
+                            rightMargin = dp(8)
+                        }
+                )
+            }
+
+            return card
+        }
+
+        val newVideoCard = homeCard("＋", "New video", null) {
+            showEditor()
+            pickMedia()
+        }
+        cardsRow.addView(
+            newVideoCard,
+            LinearLayout.LayoutParams(0, dp(122), 1.55f).apply {
+                rightMargin = dp(10)
+            }
+        )
+
+        val editPhotoCard = homeCard("🖼", "Edit photo", "Photos") {
+            showEditor()
+            pickPhoto()
+        }
+        cardsRow.addView(
+            editPhotoCard,
+            LinearLayout.LayoutParams(0, dp(122), 1f)
+        )
+
+        content.addView(
+            cardsRow,
+            LinearLayout.LayoutParams(-1, dp(122)).apply {
+                topMargin = -dp(52)
+            }
+        )
+
+        // ---- Recent projects row ----
+        val recentsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(16), dp(16), dp(16), dp(4))
+        }
+        val recentsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        fun recentTile(
+            label: String,
+            thumbnail: Bitmap?,
+            action: (() -> Unit)?
+        ): FrameLayout {
+            val tileView = FrameLayout(this).apply {
+                background = roundedBg(Color.rgb(28, 28, 30), 14)
+                if (action != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { action() }
+                }
+            }
+
+            if (thumbnail != null) {
+                val image = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageBitmap(thumbnail)
+                }
+                tileView.addView(image, FrameLayout.LayoutParams(-1, -1))
+            }
+
+            val tileLabel = TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(whiteColor)
+                setTypeface(null, Typeface.BOLD)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(8), dp(4), dp(8), dp(7))
+            }
+            tileView.addView(
+                tileLabel,
+                FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+            )
+
+            return tileView
+        }
+
+        if (clips.isEmpty()) {
+            // Honest empty state: no saved projects exist yet.
+            val emptyTiles = listOf(
+                "✂  No projects yet" to null,
+                "＋  New video" to {
+                    showEditor()
+                    pickMedia()
+                },
+                "🖼  Edit photo" to {
+                    showEditor()
+                    pickPhoto()
+                }
+            )
+            emptyTiles.forEach { (label, action) ->
+                recentsRow.addView(
+                    recentTile(label, null, action),
+                    LinearLayout.LayoutParams(dp(104), dp(104)).apply {
+                        rightMargin = dp(10)
+                    }
+                )
+            }
+        } else {
+            clips.take(8).forEachIndexed { index, clip ->
+                recentsRow.addView(
+                    recentTile(
+                        "✂  ${clip.name}",
+                        getThumbnail(clip)
+                    ) {
+                        showEditor()
+                        selectScene(index)
+                    },
+                    LinearLayout.LayoutParams(dp(104), dp(104)).apply {
+                        rightMargin = dp(10)
+                    }
+                )
+            }
+        }
+
+        recentsScroll.addView(recentsRow, FrameLayout.LayoutParams(-2, -2))
+        content.addView(recentsScroll, LinearLayout.LayoutParams(-1, -2))
+
+        // ---- Tools grid (3 columns) ----
+        val homeTools: List<Triple<String, String, () -> Unit>> = listOf(
+            Triple("🎬", "AutoCut") { comingSoon("AutoCut") },
+            Triple("✨", "Retouch") { comingSoon("Retouch") },
+            Triple("🖼", "Photo tools") {
+                showEditor()
+                openToolPanel?.invoke("Overlay")
+            },
+            Triple("🎥", "Shoot and record") {
+                comingSoon("Shoot and record")
+            },
+            Triple("🪄", "Auto enhance") { comingSoon("Auto enhance") },
+            Triple("🖼", "Cover maker") { comingSoon("Cover maker") },
+            Triple("CC", "Auto captions") {
+                showEditor()
+                openToolPanel?.invoke("Text")
+            },
+            Triple("✂", "AI clipper") { comingSoon("AI clipper") },
+            Triple("👤", "Remove background") {
+                comingSoon("Remove background")
+            },
+            Triple("🤖", "AI photo editor") {
+                showEditor()
+                openToolPanel?.invoke("Effects")
+            },
+            Triple("☁", "Space") { comingSoon("Space") },
+            Triple("⏩", "Adjust speed") { comingSoon("Adjust speed") }
+        )
+
+        homeTools.chunked(3).forEach { rowTools ->
+            val gridRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+
+            rowTools.forEach { (iconText, label, action) ->
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { action() }
+                }
+
+                val cellIcon = TextView(this).apply {
+                    text = iconText
+                    textSize = 24f
+                    setTextColor(Color.rgb(25, 25, 28))
+                    gravity = Gravity.CENTER
+                }
+                cell.addView(cellIcon, LinearLayout.LayoutParams(-1, dp(38)))
+
+                val cellLabel = TextView(this).apply {
+                    text = label
+                    textSize = 12f
+                    setTextColor(Color.rgb(25, 25, 28))
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                cell.addView(cellLabel, LinearLayout.LayoutParams(-1, dp(18)))
+
+                gridRow.addView(
+                    cell,
+                    LinearLayout.LayoutParams(0, dp(72), 1f)
+                )
+            }
+
+            content.addView(gridRow, LinearLayout.LayoutParams(-1, -2))
+        }
+
+        val bottomPad = View(this)
+        content.addView(bottomPad, LinearLayout.LayoutParams(-1, dp(18)))
+
+        // ---- Bottom tab bar ----
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(whiteColor)
+            setPadding(dp(8), dp(4), dp(8), dp(6))
+            elevation = dp(6).toFloat()
+        }
+
+        val tabs = listOf(
+            Triple("✂", "Edit", true),
+            Triple("🎞", "Templates", false),
+            Triple("📁", "Library", false),
+            Triple("👤", "Me", false)
+        )
+
+        tabs.forEach { (iconText, label, active) ->
+            val tab = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (!active) comingSoon(label)
+                }
+            }
+
+            val tabIcon = TextView(this).apply {
+                text = iconText
+                textSize = 20f
+                setTextColor(
+                    if (active) redColor else Color.rgb(150, 150, 155)
+                )
+                gravity = Gravity.CENTER
+            }
+            tab.addView(tabIcon, LinearLayout.LayoutParams(-1, dp(28)))
+
+            val tabLabel = TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(
+                    if (active) Color.rgb(18, 18, 20)
+                    else Color.rgb(150, 150, 155)
+                )
+                if (active) setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+            }
+            tab.addView(tabLabel, LinearLayout.LayoutParams(-1, dp(16)))
+
+            tabBar.addView(tab, LinearLayout.LayoutParams(0, dp(52), 1f))
+        }
+
+        homeRoot.addView(tabBar, LinearLayout.LayoutParams(-1, dp(60)))
+
+        return homeRoot
+    }
+
+    private fun confirmCloseEditor() {
+        AlertDialog.Builder(this)
+            .setTitle("Close editor?")
+            .setMessage(
+                "Go back to the home screen? " +
+                    "Your clips stay loaded in the editor."
+            )
+            .setNegativeButton("Keep editing", null)
+            .setPositiveButton("Close") { _, _ -> showHome() }
+            .show()
+    }
+
+    private fun showExportComingNext() {
+        AlertDialog.Builder(this)
+            .setTitle("Export coming next")
+            .setMessage(
+                "Export is not built yet, so nothing was exported. " +
+                    "It is the next feature to add to Exit 7 AI Studio."
+            )
+            .setPositiveButton("Got it", null)
+            .show()
     }
 
     private fun createTrackLane(
         root: LinearLayout,
         label: String
     ): LinearLayout {
-        val heading = TextView(this).apply {
-            text = "$label TRACK"
-            textSize = 12f
-            setTextColor(redColor)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(2), dp(8), dp(2), dp(4))
+        val laneHeight = if (label == "VIDEO" || label == "PHOTO") {
+            dp(62)
+        } else {
+            dp(44)
         }
-        root.addView(heading)
+
+        val icon = when (label) {
+            "VIDEO" -> "🎬"
+            "PHOTO" -> "🖼"
+            "TEXT" -> "T"
+            "EFFECTS" -> "FX"
+            "AUDIO" -> "♫"
+            else -> "•"
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+
+        val chip = TextView(this).apply {
+            text = "$icon\n$label"
+            textSize = 8f
+            setTextColor(grayTextColor)
+            gravity = Gravity.CENTER
+            background = roundedBg(Color.rgb(30, 30, 32), 8)
+        }
+        row.addView(chip, LinearLayout.LayoutParams(dp(44), -1))
 
         val track = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), dp(6), dp(5), dp(6))
-            setBackgroundColor(panelColor)
-            minimumHeight = dp(75)
+            setPadding(dp(6), dp(3), dp(6), dp(3))
         }
 
         val horizontalScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = true
-            addView(track)
+            isHorizontalScrollBarEnabled = false
+            background = roundedBg(Color.rgb(26, 26, 28), 8)
+            addView(track, FrameLayout.LayoutParams(-2, -1))
         }
 
-        root.addView(
+        row.addView(
             horizontalScroll,
-            LinearLayout.LayoutParams(-1, dp(88))
+            LinearLayout.LayoutParams(0, -1, 1f).apply {
+                leftMargin = dp(6)
+            }
+        )
+
+        root.addView(
+            row,
+            LinearLayout.LayoutParams(-1, laneHeight)
         )
 
         return track
@@ -617,19 +1567,54 @@ class MainActivity : Activity() {
     private fun sectionTitle(text: String): TextView =
         TextView(this).apply {
             this.text = text
-            textSize = 16f
-            setTextColor(redColor)
+            textSize = 11f
+            setTextColor(grayTextColor)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(16), 0, dp(8))
+            letterSpacing = 0.06f
+            setPadding(dp(2), dp(10), dp(2), dp(4))
         }
 
     private fun makeButton(text: String): Button =
         Button(this).apply {
             this.text = text
             textSize = 12f
+            isAllCaps = false
             setTextColor(whiteColor)
-            setBackgroundColor(redColor)
+            background = roundedBg(tileBgColor, 10)
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
+
+    private fun tile(
+        label: String,
+        action: () -> Unit
+    ): Button = makeButton(label).apply {
+        setOnClickListener { action() }
+    }
+
+    // One row of equal-width tool tiles inside a tool panel.
+    private fun addTileRow(
+        parent: LinearLayout,
+        tiles: List<Button>,
+        extra: Button? = null
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val all = if (extra != null) tiles + extra else tiles
+        all.forEach { button ->
+            row.addView(
+                button,
+                LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                }
+            )
+        }
+
+        parent.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
+    }
 
     private fun addButtonRow(
         parent: LinearLayout,
@@ -638,20 +1623,10 @@ class MainActivity : Activity() {
         firstAction: () -> Unit,
         secondAction: () -> Unit
     ) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val first = makeButton(firstText)
-        val second = makeButton(secondText)
-
-        first.setOnClickListener { firstAction() }
-        second.setOnClickListener { secondAction() }
-
-        row.addView(first, LinearLayout.LayoutParams(0, dp(48), 1f))
-        row.addView(second, LinearLayout.LayoutParams(0, dp(48), 1f))
-
-        parent.addView(row)
+        addTileRow(parent, listOf(
+            tile(firstText, firstAction),
+            tile(secondText, secondAction)
+        ))
     }
 
     private fun pickMedia() {
@@ -784,11 +1759,11 @@ class MainActivity : Activity() {
         }
 
         if (photoTrack.childCount == 0) {
-            addEmptyTrackLabel(photoTrack, "Add photos")
+            addEmptyTrackLabel(photoTrack, "＋ Add photo")
         }
 
         if (videoTrack.childCount == 0) {
-            addEmptyTrackLabel(videoTrack, "Add videos")
+            addEmptyTrackLabel(videoTrack, "＋ Add video")
         }
 
         textClips.forEachIndexed { index, textClip ->
@@ -796,7 +1771,7 @@ class MainActivity : Activity() {
         }
 
         if (textTrack.childCount == 0) {
-            addEmptyTrackLabel(textTrack, "Tap ADD TEXT to create captions")
+            addEmptyTrackLabel(textTrack, "＋ Add text")
         }
 
         effectClips.forEachIndexed { index, effectClip ->
@@ -808,7 +1783,7 @@ class MainActivity : Activity() {
         if (effectsTrack.childCount == 0) {
             addEmptyTrackLabel(
                 effectsTrack,
-                "Tap ADD EFFECT to add a visual effect"
+                "＋ Add effect"
             )
         }
     }
@@ -861,7 +1836,7 @@ class MainActivity : Activity() {
             if (bitmap != null) setImageBitmap(bitmap)
         }
 
-        content.addView(thumbnail, LinearLayout.LayoutParams(-1, dp(45)))
+        content.addView(thumbnail, LinearLayout.LayoutParams(-1, dp(30)))
 
         val type = if (clip.isVideo) "VIDEO" else "PHOTO"
         val name = if (clip.partLabel.isNotEmpty()) {
@@ -879,7 +1854,7 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
 
-        content.addView(label, LinearLayout.LayoutParams(-1, dp(30)))
+        content.addView(label, LinearLayout.LayoutParams(-1, dp(22)))
 
         frame.addView(content, FrameLayout.LayoutParams(-1, -1))
 
@@ -908,7 +1883,7 @@ class MainActivity : Activity() {
 
         frame.layoutParams = LinearLayout.LayoutParams(
             tileWidth,
-            dp(78)
+            dp(54)
         ).apply {
             marginEnd = dp(6)
         }
@@ -966,7 +1941,7 @@ class MainActivity : Activity() {
 
         tile.layoutParams = LinearLayout.LayoutParams(
             width,
-            dp(65)
+            dp(36)
         ).apply {
             marginEnd = dp(6)
         }
@@ -1017,7 +1992,7 @@ class MainActivity : Activity() {
 
         tile.layoutParams = LinearLayout.LayoutParams(
             width,
-            dp(65)
+            dp(36)
         ).apply {
             marginEnd = dp(6)
         }
@@ -2479,7 +3454,7 @@ class MainActivity : Activity() {
 
             audioTrack.addView(
                 musicTile,
-                LinearLayout.LayoutParams(dp(260), dp(55))
+                LinearLayout.LayoutParams(dp(260), dp(36))
             )
 
             musicInfo.text = "Loading music..."
