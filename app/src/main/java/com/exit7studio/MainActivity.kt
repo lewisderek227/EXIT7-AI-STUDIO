@@ -3,6 +3,7 @@ package com.exit7studio
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -74,6 +76,34 @@ class MainActivity : Activity() {
     private val clips = mutableListOf<Clip>()
     private var selectedClipIndex = -1
 
+    // Text editing data.
+    data class TextClip(
+        var text: String,
+        var sceneIndex: Int,
+        var startMs: Long,
+        var durationMs: Long,
+        var color: Int,
+        var size: Float,
+        var bold: Boolean,
+        var x: Float = 0.5f,
+        var y: Float = 0.75f
+    )
+
+    private val textClips = mutableListOf<TextClip>()
+    private var selectedTextClipIndex = -1
+    private var activeTextClipIndex = -1
+    private var textOverlay: TextView? = null
+
+    private val textColors = listOf(
+        "White" to Color.WHITE,
+        "Red" to Color.RED,
+        "Yellow" to Color.YELLOW,
+        "Blue" to Color.CYAN,
+        "Green" to Color.GREEN,
+        "Pink" to Color.rgb(255, 105, 180),
+        "Orange" to Color.rgb(255, 165, 0)
+    )
+
     private val handler = Handler(Looper.getMainLooper())
 
     private var projectPlaybackActive = false
@@ -83,7 +113,6 @@ class MainActivity : Activity() {
     private var photoClipDeadlineMs = 0L
     private var photoClipRemainingMs = 0L
 
-    // Timeline scale: 36dp represents one second.
     private val timelinePixelsPerSecond = 36f
 
     data class Clip(
@@ -125,7 +154,12 @@ class MainActivity : Activity() {
                                 if (player.isPlaying) {
                                     val position =
                                         player.currentPosition.toLong()
+
                                     updatePlaybackPosition(clip, position)
+                                    updateTextOverlay(
+                                        selectedClipIndex,
+                                        position - clip.trimStartMs
+                                    )
 
                                     if (position >= clip.trimEndMs) {
                                         advanceProjectClip()
@@ -152,6 +186,8 @@ class MainActivity : Activity() {
                             elapsed.toFloat() / total.toFloat()
                         )
 
+                        updateTextOverlay(selectedClipIndex, elapsed)
+
                         positionLabel.text =
                             "Photo: ${remaining / 1000L}s remaining"
                     }
@@ -176,6 +212,10 @@ class MainActivity : Activity() {
                             }
 
                             updatePlaybackPosition(clip, position)
+                            updateTextOverlay(
+                                selectedClipIndex,
+                                position - clip.trimStartMs
+                            )
                         } catch (_: Exception) {
                         }
                     }
@@ -210,7 +250,7 @@ class MainActivity : Activity() {
             textSize = 25f
             setTextColor(redColor)
             gravity = Gravity.CENTER
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(12), 0, dp(16))
         }
         root.addView(title)
@@ -259,15 +299,23 @@ class MainActivity : Activity() {
             }
         )
 
-        previewFrame.addView(previewMessage,
-            FrameLayout.LayoutParams(-1, -1))
-        previewFrame.addView(videoSurface,
-            FrameLayout.LayoutParams(-1, -1))
-        previewFrame.addView(imageView,
-            FrameLayout.LayoutParams(-1, -1))
+        previewFrame.addView(
+            previewMessage,
+            FrameLayout.LayoutParams(-1, -1)
+        )
+        previewFrame.addView(
+            videoSurface,
+            FrameLayout.LayoutParams(-1, -1)
+        )
+        previewFrame.addView(
+            imageView,
+            FrameLayout.LayoutParams(-1, -1)
+        )
 
-        root.addView(previewFrame,
-            LinearLayout.LayoutParams(-1, dp(230)))
+        root.addView(
+            previewFrame,
+            LinearLayout.LayoutParams(-1, dp(230))
+        )
 
         root.addView(sectionTitle("IMPORT MEDIA"))
 
@@ -291,6 +339,20 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(10), dp(6), dp(10))
         }
         root.addView(clipInfo)
+
+        root.addView(sectionTitle("TEXT TOOLS"))
+
+        addButtonRow(
+            root, "ADD TEXT", "EDIT SELECTED TEXT",
+            { showTextEditor(-1) },
+            { editSelectedText() }
+        )
+
+        addButtonRow(
+            root, "DELETE TEXT", "CLEAR TEXT PREVIEW",
+            { deleteSelectedText() },
+            { updateTextOverlay(selectedClipIndex, 0L, true) }
+        )
 
         root.addView(sectionTitle("CLIP EDITING"))
 
@@ -323,8 +385,10 @@ class MainActivity : Activity() {
 
         videoPlayButton = makeButton("PLAY VIDEO")
         videoPlayButton.setOnClickListener { toggleVideo() }
-        root.addView(videoPlayButton,
-            LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(
+            videoPlayButton,
+            LinearLayout.LayoutParams(-1, dp(48))
+        )
 
         playbackBar = SeekBar(this).apply {
             max = 1000
@@ -365,6 +429,10 @@ class MainActivity : Activity() {
 
                         try {
                             player.seekTo(newPosition.toInt())
+                            updateTextOverlay(
+                                selectedClipIndex,
+                                newPosition - clip.trimStartMs
+                            )
                         } catch (_: Exception) {
                         }
                     }
@@ -410,25 +478,30 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("LIVE AUDIO WAVEFORM"))
 
         waveformView = WaveformView(this)
-        root.addView(waveformView,
-            LinearLayout.LayoutParams(-1, dp(90)))
+        root.addView(
+            waveformView,
+            LinearLayout.LayoutParams(-1, dp(90))
+        )
 
         musicPlayButton = makeButton("PLAY MUSIC")
         musicPlayButton.setOnClickListener { toggleMusic() }
-        root.addView(musicPlayButton,
-            LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(
+            musicPlayButton,
+            LinearLayout.LayoutParams(-1, dp(48))
+        )
 
         projectPlayButton = makeButton("PLAY PROJECT")
         projectPlayButton.setOnClickListener {
             toggleProjectPlayback()
         }
-        root.addView(projectPlayButton,
-            LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(
+            projectPlayButton,
+            LinearLayout.LayoutParams(-1, dp(48))
+        )
 
         setContentView(scroll)
     }
 
-    // Creates a labeled horizontal timeline lane.
     private fun createTrackLane(
         root: LinearLayout,
         label: String
@@ -437,7 +510,7 @@ class MainActivity : Activity() {
             text = "$label TRACK"
             textSize = 12f
             setTextColor(redColor)
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTypeface(null, Typeface.BOLD)
             setPadding(dp(2), dp(8), dp(2), dp(4))
         }
         root.addView(heading)
@@ -455,8 +528,10 @@ class MainActivity : Activity() {
             addView(track)
         }
 
-        root.addView(horizontalScroll,
-            LinearLayout.LayoutParams(-1, dp(88)))
+        root.addView(
+            horizontalScroll,
+            LinearLayout.LayoutParams(-1, dp(88))
+        )
 
         return track
     }
@@ -466,7 +541,7 @@ class MainActivity : Activity() {
             this.text = text
             textSize = 16f
             setTextColor(redColor)
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(16), 0, dp(8))
         }
 
@@ -495,10 +570,8 @@ class MainActivity : Activity() {
         first.setOnClickListener { firstAction() }
         second.setOnClickListener { secondAction() }
 
-        row.addView(first,
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        row.addView(second,
-            LinearLayout.LayoutParams(0, dp(48), 1f))
+        row.addView(first, LinearLayout.LayoutParams(0, dp(48), 1f))
+        row.addView(second, LinearLayout.LayoutParams(0, dp(48), 1f))
 
         parent.addView(row)
     }
@@ -507,8 +580,10 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES,
-                arrayOf("image/*", "video/*"))
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("image/*", "video/*")
+            )
         }
         startActivityForResult(intent, 100)
     }
@@ -615,7 +690,6 @@ class MainActivity : Activity() {
         displaySelectedClip()
     }
 
-    // Rebuilds all timeline lanes from the current clip list.
     private fun renderVideoTrack() {
         renderTimeline()
     }
@@ -623,6 +697,7 @@ class MainActivity : Activity() {
     private fun renderTimeline() {
         photoTrack.removeAllViews()
         videoTrack.removeAllViews()
+        textTrack.removeAllViews()
 
         clips.forEachIndexed { index, clip ->
             val targetTrack = if (clip.isVideo) videoTrack else photoTrack
@@ -637,8 +712,12 @@ class MainActivity : Activity() {
             addEmptyTrackLabel(videoTrack, "Add videos")
         }
 
+        textClips.forEachIndexed { index, textClip ->
+            textTrack.addView(createTextTimelineClip(index, textClip))
+        }
+
         if (textTrack.childCount == 0) {
-            addEmptyTrackLabel(textTrack, "Text tools coming next")
+            addEmptyTrackLabel(textTrack, "Tap ADD TEXT to create captions")
         }
 
         if (effectsTrack.childCount == 0) {
@@ -683,10 +762,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(13), dp(3), dp(13), dp(3))
             setOnClickListener {
-                stopProjectPlayback(true)
-                selectedClipIndex = index
-                renderTimeline()
-                displaySelectedClip()
+                selectScene(index)
             }
         }
 
@@ -697,8 +773,7 @@ class MainActivity : Activity() {
             if (bitmap != null) setImageBitmap(bitmap)
         }
 
-        content.addView(thumbnail,
-            LinearLayout.LayoutParams(-1, dp(45)))
+        content.addView(thumbnail, LinearLayout.LayoutParams(-1, dp(45)))
 
         val type = if (clip.isVideo) "VIDEO" else "PHOTO"
         val name = if (clip.partLabel.isNotEmpty()) {
@@ -716,36 +791,31 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
 
-        content.addView(label,
-            LinearLayout.LayoutParams(-1, dp(30)))
+        content.addView(label, LinearLayout.LayoutParams(-1, dp(30)))
 
-        frame.addView(content,
-            FrameLayout.LayoutParams(-1, -1))
+        frame.addView(content, FrameLayout.LayoutParams(-1, -1))
 
-        // Left trim handle.
         val leftHandle = View(this).apply {
             setBackgroundColor(Color.WHITE)
         }
-
-        // Right trim handle.
         val rightHandle = View(this).apply {
             setBackgroundColor(Color.WHITE)
         }
 
-        frame.addView(leftHandle,
-            FrameLayout.LayoutParams(dp(10), -1, Gravity.START))
-
-        frame.addView(rightHandle,
-            FrameLayout.LayoutParams(dp(10), -1, Gravity.END))
+        frame.addView(
+            leftHandle,
+            FrameLayout.LayoutParams(dp(10), -1, Gravity.START)
+        )
+        frame.addView(
+            rightHandle,
+            FrameLayout.LayoutParams(dp(10), -1, Gravity.END)
+        )
 
         installTrimHandle(leftHandle, index, true)
         installTrimHandle(rightHandle, index, false)
 
         frame.setOnClickListener {
-            stopProjectPlayback(true)
-            selectedClipIndex = index
-            renderTimeline()
-            displaySelectedClip()
+            selectScene(index)
         }
 
         frame.layoutParams = LinearLayout.LayoutParams(
@@ -758,7 +828,64 @@ class MainActivity : Activity() {
         return frame
     }
 
-    // Dragging a white edge changes the selected clip's trim range.
+    private fun selectScene(index: Int) {
+        if (index !in clips.indices) return
+        stopProjectPlayback(true)
+        selectedClipIndex = index
+        renderTimeline()
+        displaySelectedClip()
+    }
+
+    private fun createTextTimelineClip(
+        index: Int,
+        textClip: TextClip
+    ): View {
+        val duration = textClip.durationMs.coerceAtLeast(500L)
+        val width = (duration / 1000f * timelinePixelsPerSecond)
+            .toInt().coerceIn(dp(105), dp(300))
+
+        val tile = TextView(this).apply {
+            text = "T  ${textClip.text}\n${textClip.durationMs / 1000L}s"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setBackgroundColor(
+                if (index == selectedTextClipIndex) redColor
+                else Color.rgb(85, 55, 95)
+            )
+
+            setOnClickListener {
+                selectedTextClipIndex = index
+                selectedClipIndex = textClip.sceneIndex
+                renderTimeline()
+                displaySelectedClip()
+                updateTextOverlay(
+                    textClip.sceneIndex,
+                    textClip.startMs
+                )
+                toast("Text selected. Tap EDIT SELECTED TEXT to change it.")
+            }
+
+            setOnLongClickListener {
+                selectedTextClipIndex = index
+                editSelectedText()
+                true
+            }
+        }
+
+        tile.layoutParams = LinearLayout.LayoutParams(
+            width,
+            dp(65)
+        ).apply {
+            marginEnd = dp(6)
+        }
+
+        return tile
+    }
+
     private fun installTrimHandle(
         handle: View,
         clipIndex: Int,
@@ -772,7 +899,9 @@ class MainActivity : Activity() {
         handle.setOnTouchListener { view, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (clipIndex !in clips.indices) return@setOnTouchListener false
+                    if (clipIndex !in clips.indices) {
+                        return@setOnTouchListener false
+                    }
 
                     stopProjectPlayback(true)
                     selectedClipIndex = clipIndex
@@ -786,7 +915,9 @@ class MainActivity : Activity() {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    if (clipIndex !in clips.indices) return@setOnTouchListener true
+                    if (clipIndex !in clips.indices) {
+                        return@setOnTouchListener true
+                    }
 
                     val clip = clips[clipIndex]
                     val deltaPixels = event.rawX - downX
@@ -832,6 +963,358 @@ class MainActivity : Activity() {
         }
     }
 
+    // Opens the text editor for a new caption or an existing caption.
+    private fun showTextEditor(editIndex: Int) {
+        if (selectedClipIndex !in clips.indices) {
+            toast("Select a photo or video first")
+            return
+        }
+
+        val editing = editIndex in textClips.indices
+        val existing = if (editing) textClips[editIndex] else null
+        val scene = existing?.sceneIndex ?: selectedClipIndex
+
+        if (scene !in clips.indices) {
+            toast("Select a valid scene first")
+            return
+        }
+
+        val sceneLength =
+            (clips[scene].trimEndMs - clips[scene].trimStartMs)
+                .coerceAtLeast(1000L)
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+
+        fun editorLabel(value: String): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(8), 0, dp(4))
+            }
+
+        val textInput = EditText(this).apply {
+            setText(existing?.text ?: "")
+            hint = "Type your text here"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            setSingleLine(false)
+            minLines = 2
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(Color.rgb(55, 55, 55))
+        }
+
+        layout.addView(editorLabel("TEXT / CAPTION"))
+        layout.addView(
+            textInput,
+            LinearLayout.LayoutParams(-1, dp(90))
+        )
+
+        val startInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Start time in seconds"
+            setText(
+                ((existing?.startMs ?: 0L) / 1000L).toString()
+            )
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+
+        layout.addView(editorLabel("START TIME (SECONDS)"))
+        layout.addView(startInput)
+
+        val durationInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Duration in seconds"
+            val defaultDuration = existing?.durationMs
+                ?: sceneLength
+            setText((defaultDuration / 1000L).coerceAtLeast(1L).toString())
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+
+        layout.addView(editorLabel("DURATION (SECONDS)"))
+        layout.addView(durationInput)
+
+        val sizeInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Text size"
+            setText((existing?.size ?: 28f).toInt().toString())
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+
+        layout.addView(editorLabel("TEXT SIZE"))
+        layout.addView(sizeInput)
+
+        val colorSpinner = Spinner(this)
+        val colorNames = textColors.map { it.first }
+        colorSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            colorNames
+        )
+
+        val currentColorIndex = textColors.indexOfFirst {
+            it.second == (existing?.color ?: Color.WHITE)
+        }
+        colorSpinner.setSelection(
+            if (currentColorIndex >= 0) currentColorIndex else 0
+        )
+
+        layout.addView(editorLabel("TEXT COLOR"))
+        layout.addView(colorSpinner)
+
+        val boldCheck = CheckBox(this).apply {
+            text = "Bold text"
+            setTextColor(Color.WHITE)
+            isChecked = existing?.bold ?: true
+        }
+        layout.addView(boldCheck)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (editing) "EDIT TEXT" else "ADD TEXT")
+            .setView(layout)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton(
+                if (editing) "SAVE CHANGES" else "ADD TO TIMELINE",
+                null
+            )
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val words = textInput.text.toString().trim()
+
+                    if (words.isEmpty()) {
+                        textInput.error = "Enter some text"
+                        return@setOnClickListener
+                    }
+
+                    val startSeconds =
+                        startInput.text.toString().toLongOrNull() ?: 0L
+
+                    val durationSeconds =
+                        durationInput.text.toString().toLongOrNull() ?: 1L
+
+                    val size =
+                        sizeInput.text.toString().toFloatOrNull() ?: 28f
+
+                    val startMs =
+                        (startSeconds.coerceAtLeast(0L) * 1000L)
+                            .coerceAtMost(sceneLength - 500L)
+
+                    val durationMs =
+                        (durationSeconds.coerceAtLeast(1L) * 1000L)
+                            .coerceAtMost(sceneLength - startMs)
+                            .coerceAtLeast(500L)
+
+                    val chosenColor =
+                        textColors[colorSpinner.selectedItemPosition].second
+
+                    if (editing) {
+                        val item = textClips[editIndex]
+                        item.text = words
+                        item.startMs = startMs
+                        item.durationMs = durationMs
+                        item.color = chosenColor
+                        item.size = size.coerceIn(12f, 90f)
+                        item.bold = boldCheck.isChecked
+                        selectedTextClipIndex = editIndex
+                    } else {
+                        textClips.add(
+                            TextClip(
+                                text = words,
+                                sceneIndex = scene,
+                                startMs = startMs,
+                                durationMs = durationMs,
+                                color = chosenColor,
+                                size = size.coerceIn(12f, 90f),
+                                bold = boldCheck.isChecked
+                            )
+                        )
+                        selectedTextClipIndex = textClips.lastIndex
+                    }
+
+                    selectedClipIndex = scene
+                    renderTimeline()
+                    displaySelectedClip()
+                    updateTextOverlay(scene, startMs)
+                    toast(if (editing) "Text updated" else "Text added")
+                    dialog.dismiss()
+                }
+        }
+
+        dialog.show()
+    }
+
+    private fun editSelectedText() {
+        if (selectedTextClipIndex !in textClips.indices) {
+            toast("Select a text clip first")
+            return
+        }
+        showTextEditor(selectedTextClipIndex)
+    }
+
+    private fun deleteSelectedText() {
+        if (selectedTextClipIndex !in textClips.indices) {
+            toast("Select a text clip first")
+            return
+        }
+
+        textClips.removeAt(selectedTextClipIndex)
+        selectedTextClipIndex = -1
+        removeTextOverlay()
+        renderTimeline()
+        toast("Text clip deleted")
+    }
+
+    private fun removeTextOverlay() {
+        textOverlay?.let {
+            previewFrame.removeView(it)
+        }
+        textOverlay = null
+        activeTextClipIndex = -1
+    }
+
+    // Displays a caption only during its assigned scene and time range.
+    private fun updateTextOverlay(
+        sceneIndex: Int,
+        sceneTimeMs: Long,
+        forceRefresh: Boolean = false
+    ) {
+        if (!::previewFrame.isInitialized) return
+
+        val matchingIndex = textClips.indexOfFirst { item ->
+            item.sceneIndex == sceneIndex &&
+                sceneTimeMs >= item.startMs &&
+                sceneTimeMs < item.startMs + item.durationMs
+        }
+
+        if (matchingIndex < 0) {
+            removeTextOverlay()
+            return
+        }
+
+        if (!forceRefresh && activeTextClipIndex == matchingIndex &&
+            textOverlay != null
+        ) {
+            return
+        }
+
+        removeTextOverlay()
+
+        val item = textClips[matchingIndex]
+
+        val overlay = TextView(this).apply {
+            text = item.text
+            textSize = item.size
+            setTextColor(item.color)
+            typeface = if (item.bold) {
+                Typeface.DEFAULT_BOLD
+            } else {
+                Typeface.DEFAULT
+            }
+            gravity = Gravity.CENTER
+            setShadowLayer(5f, 2f, 2f, Color.BLACK)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = true
+        }
+
+        textOverlay = overlay
+        activeTextClipIndex = matchingIndex
+
+        previewFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            )
+        )
+
+        overlay.post {
+            positionTextOverlay(item, overlay)
+        }
+
+        installTextDrag(overlay, item)
+    }
+
+    private fun positionTextOverlay(
+        item: TextClip,
+        overlay: TextView
+    ) {
+        val frameWidth = previewFrame.width.toFloat()
+        val frameHeight = previewFrame.height.toFloat()
+
+        if (frameWidth <= 0f || frameHeight <= 0f) return
+
+        overlay.x = (item.x * frameWidth - overlay.width / 2f)
+            .coerceIn(0f, (frameWidth - overlay.width).coerceAtLeast(0f))
+
+        overlay.y = (item.y * frameHeight - overlay.height / 2f)
+            .coerceIn(0f, (frameHeight - overlay.height).coerceAtLeast(0f))
+    }
+
+    // Drag the caption around the preview to choose its position.
+    private fun installTextDrag(
+        overlay: TextView,
+        item: TextClip
+    ) {
+        var downRawX = 0f
+        var downRawY = 0f
+        var originalX = 0f
+        var originalY = 0f
+
+        overlay.setOnTouchListener { view, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    originalX = view.x
+                    originalY = view.y
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val newX = originalX + event.rawX - downRawX
+                    val newY = originalY + event.rawY - downRawY
+
+                    view.x = newX.coerceIn(
+                        0f,
+                        (previewFrame.width - view.width).coerceAtLeast(0).toFloat()
+                    )
+
+                    view.y = newY.coerceIn(
+                        0f,
+                        (previewFrame.height - view.height).coerceAtLeast(0).toFloat()
+                    )
+
+                    val frameWidth = previewFrame.width.toFloat()
+                    val frameHeight = previewFrame.height.toFloat()
+
+                    if (frameWidth > 0f && frameHeight > 0f) {
+                        item.x = (view.x + view.width / 2f) / frameWidth
+                        item.y = (view.y + view.height / 2f) / frameHeight
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    toast("Text position updated")
+                    true
+                }
+
+                else -> true
+            }
+        }
+    }
+
     private fun releaseVideoPlayer() {
         videoPrepared = false
         try {
@@ -848,6 +1331,7 @@ class MainActivity : Activity() {
     private fun displaySelectedClip() {
         releaseVisualizer()
         releaseVideoPlayer()
+        removeTextOverlay()
 
         imageView.setImageURI(null)
         imageView.scaleX = 1f
@@ -901,7 +1385,9 @@ class MainActivity : Activity() {
                 player.setDisplay(videoSurface.holder)
 
                 player.setOnPreparedListener { preparedPlayer ->
-                    if (videoPlayer !== preparedPlayer) return@setOnPreparedListener
+                    if (videoPlayer !== preparedPlayer) {
+                        return@setOnPreparedListener
+                    }
 
                     videoPrepared = true
                     preparedPlayer.seekTo(clip.trimStartMs.toInt())
@@ -920,6 +1406,8 @@ class MainActivity : Activity() {
                         } catch (_: Exception) {
                             advanceProjectClip()
                         }
+                    } else {
+                        updateTextOverlay(selectedClipIndex, 0L)
                     }
                 }
 
@@ -973,6 +1461,7 @@ class MainActivity : Activity() {
                 "Photo clip: ${(clip.trimEndMs - clip.trimStartMs) / 1000L} seconds"
 
             waveformView.clearWaveform()
+            updateTextOverlay(selectedClipIndex, 0L)
         }
     }
 
@@ -1118,6 +1607,7 @@ class MainActivity : Activity() {
                 SystemClock.uptimeMillis() + photoClipRemainingMs
 
             applyPhotoMotion(0f)
+            updateTextOverlay(selectedClipIndex, 0L)
 
             handler.postDelayed(
                 photoAdvanceRunnable,
@@ -1323,7 +1813,9 @@ class MainActivity : Activity() {
             return
         }
 
+        val originalIndex = selectedClipIndex
         val middle = original.trimStartMs + length / 2L
+        val firstLength = middle - original.trimStartMs
 
         val first = original.copy(
             trimEndMs = middle,
@@ -1335,11 +1827,51 @@ class MainActivity : Activity() {
             partLabel = "Part 2"
         )
 
-        clips.removeAt(selectedClipIndex)
-        clips.add(selectedClipIndex, second)
-        clips.add(selectedClipIndex, first)
+        // Move captions belonging to later scenes one position forward.
+        textClips.forEach { item ->
+            if (item.sceneIndex > originalIndex) {
+                item.sceneIndex++
+            }
+        }
 
-        selectedClipIndex++
+        // Keep captions on the correct half of the split scene.
+        val captionsOnScene = textClips.filter {
+            it.sceneIndex == originalIndex
+        }.toList()
+
+        captionsOnScene.forEach { item ->
+            val captionEnd = item.startMs + item.durationMs
+
+            if (item.startMs >= firstLength) {
+                item.sceneIndex = originalIndex + 1
+                item.startMs -= firstLength
+            } else if (captionEnd > firstLength) {
+                val secondPartDuration = captionEnd - firstLength
+                val firstPartDuration = firstLength - item.startMs
+
+                item.durationMs = firstPartDuration.coerceAtLeast(500L)
+
+                textClips.add(
+                    TextClip(
+                        text = item.text,
+                        sceneIndex = originalIndex + 1,
+                        startMs = 0L,
+                        durationMs = secondPartDuration.coerceAtLeast(500L),
+                        color = item.color,
+                        size = item.size,
+                        bold = item.bold,
+                        x = item.x,
+                        y = item.y
+                    )
+                )
+            }
+        }
+
+        clips.removeAt(originalIndex)
+        clips.add(originalIndex, second)
+        clips.add(originalIndex, first)
+
+        selectedClipIndex = originalIndex
         renderTimeline()
         displaySelectedClip()
         toast("Clip split into two parts")
@@ -1352,11 +1884,26 @@ class MainActivity : Activity() {
         }
 
         stopProjectPlayback(true)
-        clips.removeAt(selectedClipIndex)
+        val deletedIndex = selectedClipIndex
+
+        clips.removeAt(deletedIndex)
+
+        textClips.removeAll {
+            it.sceneIndex == deletedIndex
+        }
+
+        textClips.forEach { item ->
+            if (item.sceneIndex > deletedIndex) {
+                item.sceneIndex--
+            }
+        }
+
+        selectedTextClipIndex = -1
+        removeTextOverlay()
 
         selectedClipIndex =
             if (clips.isEmpty()) -1
-            else selectedClipIndex.coerceAtMost(clips.lastIndex)
+            else deletedIndex.coerceAtMost(clips.lastIndex)
 
         renderTimeline()
         displaySelectedClip()
@@ -1808,6 +2355,7 @@ class MainActivity : Activity() {
 
         releaseVisualizer()
         releaseVideoPlayer()
+        removeTextOverlay()
 
         try {
             musicPlayer?.release()
