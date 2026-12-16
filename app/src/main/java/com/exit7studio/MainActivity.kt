@@ -143,6 +143,10 @@ class MainActivity : Activity() {
 
                         playbackBar.progress = progress.toInt()
 
+                        applyPhotoMotion(
+                            elapsed.toFloat() / total.toFloat()
+                        )
+
                         positionLabel.text =
                             "Photo clip: ${remaining / 1000L}s remaining"
                     }
@@ -742,6 +746,11 @@ class MainActivity : Activity() {
 
         imageView.setImageURI(null)
 
+        imageView.scaleX = 1f
+        imageView.scaleY = 1f
+        imageView.translationX = 0f
+        imageView.translationY = 0f
+
         if (selectedClipIndex !in clips.indices) {
             imageView.visibility = View.GONE
             videoSurface.visibility = View.GONE
@@ -891,6 +900,46 @@ class MainActivity : Activity() {
             "${position / 1000}s / ${clip.trimEndMs / 1000}s"
     }
 
+    // PHOTO MOTION EFFECTS
+    private fun applyPhotoMotion(progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+
+        when (selectedClipIndex % 3) {
+
+            0 -> {
+                // Slow zoom in
+                val scale = 1f + (0.16f * p)
+
+                imageView.scaleX = scale
+                imageView.scaleY = scale
+                imageView.translationX = 0f
+                imageView.translationY = 0f
+            }
+
+            1 -> {
+                // Slow zoom out
+                val scale = 1.16f - (0.16f * p)
+
+                imageView.scaleX = scale
+                imageView.scaleY = scale
+                imageView.translationX = 0f
+                imageView.translationY = 0f
+            }
+
+            else -> {
+                // Gentle camera pan
+                imageView.scaleX = 1.12f
+                imageView.scaleY = 1.12f
+
+                imageView.translationX =
+                    (p - 0.5f) * imageView.width * 0.08f
+
+                imageView.translationY =
+                    (0.5f - p) * imageView.height * 0.04f
+            }
+        }
+    }
+
     private fun startProjectPlayback() {
         if (clips.isEmpty()) {
             toast("Add photos or videos first")
@@ -959,6 +1008,8 @@ class MainActivity : Activity() {
 
             photoClipDeadlineMs =
                 SystemClock.uptimeMillis() + photoClipRemainingMs
+
+            applyPhotoMotion(0f)
 
             handler.postDelayed(
                 photoAdvanceRunnable,
