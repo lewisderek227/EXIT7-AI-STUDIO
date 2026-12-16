@@ -1,4 +1,3 @@
-
 package com.exit7studio
 
 import android.Manifest
@@ -10,6 +9,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -76,7 +77,6 @@ class MainActivity : Activity() {
     private val clips = mutableListOf<Clip>()
     private var selectedClipIndex = -1
 
-    // Text editing data.
     data class TextClip(
         var text: String,
         var sceneIndex: Int,
@@ -102,6 +102,28 @@ class MainActivity : Activity() {
         "Green" to Color.GREEN,
         "Pink" to Color.rgb(255, 105, 180),
         "Orange" to Color.rgb(255, 165, 0)
+    )
+
+    // Effects editing data.
+    data class EffectClip(
+        var name: String,
+        var sceneIndex: Int,
+        var startMs: Long,
+        var durationMs: Long
+    )
+
+    private val effectClips = mutableListOf<EffectClip>()
+    private var selectedEffectClipIndex = -1
+    private var activeEffectClipIndex = -1
+    private var effectOverlay: View? = null
+
+    private val effectNames = listOf(
+        "Black & White",
+        "Sepia",
+        "Vintage",
+        "Cool",
+        "Warm",
+        "Red Tint"
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -156,9 +178,16 @@ class MainActivity : Activity() {
                                         player.currentPosition.toLong()
 
                                     updatePlaybackPosition(clip, position)
+                                    val sceneTime =
+                                        position - clip.trimStartMs
+
                                     updateTextOverlay(
                                         selectedClipIndex,
-                                        position - clip.trimStartMs
+                                        sceneTime
+                                    )
+                                    updateEffectOverlay(
+                                        selectedClipIndex,
+                                        sceneTime
                                     )
 
                                     if (position >= clip.trimEndMs) {
@@ -187,6 +216,7 @@ class MainActivity : Activity() {
                         )
 
                         updateTextOverlay(selectedClipIndex, elapsed)
+                        updateEffectOverlay(selectedClipIndex, elapsed)
 
                         positionLabel.text =
                             "Photo: ${remaining / 1000L}s remaining"
@@ -212,9 +242,15 @@ class MainActivity : Activity() {
                             }
 
                             updatePlaybackPosition(clip, position)
+                            val sceneTime = position - clip.trimStartMs
+
                             updateTextOverlay(
                                 selectedClipIndex,
-                                position - clip.trimStartMs
+                                sceneTime
+                            )
+                            updateEffectOverlay(
+                                selectedClipIndex,
+                                sceneTime
                             )
                         } catch (_: Exception) {
                         }
@@ -268,6 +304,7 @@ class MainActivity : Activity() {
 
         videoSurface = SurfaceView(this).apply {
             visibility = View.GONE
+            setZOrderMediaOverlay(true)
         }
 
         imageView = ImageView(this).apply {
@@ -354,6 +391,20 @@ class MainActivity : Activity() {
             { updateTextOverlay(selectedClipIndex, 0L, true) }
         )
 
+        root.addView(sectionTitle("EFFECTS TOOLS"))
+
+        addButtonRow(
+            root, "ADD EFFECT", "EDIT SELECTED EFFECT",
+            { showEffectEditor(-1) },
+            { editSelectedEffect() }
+        )
+
+        addButtonRow(
+            root, "DELETE EFFECT", "CLEAR EFFECT PREVIEW",
+            { deleteSelectedEffect() },
+            { updateEffectOverlay(selectedClipIndex, 0L, true) }
+        )
+
         root.addView(sectionTitle("CLIP EDITING"))
 
         addButtonRow(
@@ -429,9 +480,16 @@ class MainActivity : Activity() {
 
                         try {
                             player.seekTo(newPosition.toInt())
+                            val sceneTime =
+                                newPosition - clip.trimStartMs
+
                             updateTextOverlay(
                                 selectedClipIndex,
-                                newPosition - clip.trimStartMs
+                                sceneTime
+                            )
+                            updateEffectOverlay(
+                                selectedClipIndex,
+                                sceneTime
                             )
                         } catch (_: Exception) {
                         }
@@ -698,6 +756,7 @@ class MainActivity : Activity() {
         photoTrack.removeAllViews()
         videoTrack.removeAllViews()
         textTrack.removeAllViews()
+        effectsTrack.removeAllViews()
 
         clips.forEachIndexed { index, clip ->
             val targetTrack = if (clip.isVideo) videoTrack else photoTrack
@@ -720,8 +779,17 @@ class MainActivity : Activity() {
             addEmptyTrackLabel(textTrack, "Tap ADD TEXT to create captions")
         }
 
+        effectClips.forEachIndexed { index, effectClip ->
+            effectsTrack.addView(
+                createEffectTimelineClip(index, effectClip)
+            )
+        }
+
         if (effectsTrack.childCount == 0) {
-            addEmptyTrackLabel(effectsTrack, "Effects tools coming next")
+            addEmptyTrackLabel(
+                effectsTrack,
+                "Tap ADD EFFECT to add a visual effect"
+            )
         }
     }
 
@@ -886,6 +954,57 @@ class MainActivity : Activity() {
         return tile
     }
 
+    private fun createEffectTimelineClip(
+        index: Int,
+        effectClip: EffectClip
+    ): View {
+        val duration = effectClip.durationMs.coerceAtLeast(500L)
+        val width = (duration / 1000f * timelinePixelsPerSecond)
+            .toInt().coerceIn(dp(105), dp(300))
+
+        val tile = TextView(this).apply {
+            text = "FX  ${effectClip.name}\n${effectClip.durationMs / 1000L}s"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setBackgroundColor(
+                if (index == selectedEffectClipIndex) redColor
+                else Color.rgb(105, 65, 35)
+            )
+
+            setOnClickListener {
+                selectedEffectClipIndex = index
+                selectedClipIndex = effectClip.sceneIndex
+                renderTimeline()
+                displaySelectedClip()
+                updateEffectOverlay(
+                    effectClip.sceneIndex,
+                    effectClip.startMs,
+                    true
+                )
+                toast("Effect selected. Tap EDIT SELECTED EFFECT to change it.")
+            }
+
+            setOnLongClickListener {
+                selectedEffectClipIndex = index
+                editSelectedEffect()
+                true
+            }
+        }
+
+        tile.layoutParams = LinearLayout.LayoutParams(
+            width,
+            dp(65)
+        ).apply {
+            marginEnd = dp(6)
+        }
+
+        return tile
+    }
+
     private fun installTrimHandle(
         handle: View,
         clipIndex: Int,
@@ -961,9 +1080,7 @@ class MainActivity : Activity() {
                 else -> true
             }
         }
-    }
-
-    // Opens the text editor for a new caption or an existing caption.
+    }    // Opens the text editor for a new caption or an existing caption.
     private fun showTextEditor(editIndex: Int) {
         if (selectedClipIndex !in clips.indices) {
             toast("Select a photo or video first")
@@ -1315,7 +1432,302 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun releaseVideoPlayer() {
+    // Opens the Effects editor for a new effect or an existing effect.
+    private fun showEffectEditor(editIndex: Int) {
+        if (selectedClipIndex !in clips.indices) {
+            toast("Select a photo or video first")
+            return
+        }
+
+        val editing = editIndex in effectClips.indices
+        val existing = if (editing) effectClips[editIndex] else null
+        val scene = existing?.sceneIndex ?: selectedClipIndex
+
+        if (scene !in clips.indices) {
+            toast("Select a valid scene first")
+            return
+        }
+
+        val sceneLength =
+            (clips[scene].trimEndMs - clips[scene].trimStartMs)
+                .coerceAtLeast(1000L)
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+
+        fun effectLabel(value: String): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(8), 0, dp(4))
+            }
+
+        val effectSpinner = Spinner(this)
+        effectSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            effectNames
+        )
+
+        val selectedEffect = effectNames.indexOf(existing?.name)
+        effectSpinner.setSelection(
+            if (selectedEffect >= 0) selectedEffect else 0
+        )
+
+        layout.addView(effectLabel("CHOOSE EFFECT"))
+        layout.addView(effectSpinner)
+
+        val startInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Start time in seconds"
+            setText(((existing?.startMs ?: 0L) / 1000L).toString())
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+
+        layout.addView(effectLabel("START TIME (SECONDS)"))
+        layout.addView(startInput)
+
+        val durationInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Duration in seconds"
+            setText(
+                ((existing?.durationMs ?: sceneLength) / 1000L)
+                    .coerceAtLeast(1L).toString()
+            )
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+
+        layout.addView(effectLabel("DURATION (SECONDS)"))
+        layout.addView(durationInput)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (editing) "EDIT EFFECT" else "ADD EFFECT")
+            .setView(layout)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton(
+                if (editing) "SAVE CHANGES" else "ADD TO TIMELINE",
+                null
+            )
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val startSeconds =
+                        startInput.text.toString().toLongOrNull() ?: 0L
+
+                    val durationSeconds =
+                        durationInput.text.toString().toLongOrNull() ?: 1L
+
+                    val startMs =
+                        (startSeconds.coerceAtLeast(0L) * 1000L)
+                            .coerceAtMost(sceneLength - 500L)
+
+                    val durationMs =
+                        (durationSeconds.coerceAtLeast(1L) * 1000L)
+                            .coerceAtMost(sceneLength - startMs)
+                            .coerceAtLeast(500L)
+
+                    val chosenName =
+                        effectNames[effectSpinner.selectedItemPosition]
+
+                    if (editing) {
+                        val item = effectClips[editIndex]
+                        item.name = chosenName
+                        item.startMs = startMs
+                        item.durationMs = durationMs
+                        selectedEffectClipIndex = editIndex
+                    } else {
+                        effectClips.add(
+                            EffectClip(
+                                name = chosenName,
+                                sceneIndex = scene,
+                                startMs = startMs,
+                                durationMs = durationMs
+                            )
+                        )
+                        selectedEffectClipIndex = effectClips.lastIndex
+                    }
+
+                    selectedClipIndex = scene
+                    renderTimeline()
+                    displaySelectedClip()
+                    updateEffectOverlay(scene, startMs, true)
+
+                    toast(
+                        if (editing) "Effect updated"
+                        else "Effect added to timeline"
+                    )
+                    dialog.dismiss()
+                }
+        }
+
+        dialog.show()
+    }
+
+    private fun editSelectedEffect() {
+        if (selectedEffectClipIndex !in effectClips.indices) {
+            toast("Select an effect clip first")
+            return
+        }
+        showEffectEditor(selectedEffectClipIndex)
+    }
+
+    private fun deleteSelectedEffect() {
+        if (selectedEffectClipIndex !in effectClips.indices) {
+            toast("Select an effect clip first")
+            return
+        }
+
+        effectClips.removeAt(selectedEffectClipIndex)
+        selectedEffectClipIndex = -1
+        removeEffectOverlay()
+        renderTimeline()
+
+        if (selectedClipIndex in clips.indices) {
+            updateEffectOverlay(selectedClipIndex, 0L, true)
+        }
+
+        toast("Effect deleted")
+    }
+
+    private fun removeEffectOverlay() {
+        effectOverlay?.let {
+            previewFrame.removeView(it)
+        }
+        effectOverlay = null
+        activeEffectClipIndex = -1
+
+        if (::imageView.isInitialized) {
+            imageView.colorFilter = null
+        }
+    }
+
+    // Applies an effect only during its assigned scene and time range.
+    private fun updateEffectOverlay(
+        sceneIndex: Int,
+        sceneTimeMs: Long,
+        forceRefresh: Boolean = false
+    ) {
+        if (!::previewFrame.isInitialized) return
+
+        val matchingIndex = effectClips.indexOfFirst { item ->
+            item.sceneIndex == sceneIndex &&
+                sceneTimeMs >= item.startMs &&
+                sceneTimeMs < item.startMs + item.durationMs
+        }
+
+        if (matchingIndex < 0) {
+            removeEffectOverlay()
+            return
+        }
+
+        if (!forceRefresh && activeEffectClipIndex == matchingIndex) {
+            return
+        }
+
+        val item = effectClips[matchingIndex]
+        activeEffectClipIndex = matchingIndex
+
+        val matrix = ColorMatrix()
+        var tintColor = Color.TRANSPARENT
+        var tintAlpha = 0.0f
+
+        when (item.name) {
+            "Black & White" -> {
+                matrix.setSaturation(0f)
+                tintColor = Color.GRAY
+                tintAlpha = 0.10f
+            }
+
+            "Sepia" -> {
+                matrix.set(
+                    floatArrayOf(
+                        0.393f, 0.769f, 0.189f, 0f, 0f,
+                        0.349f, 0.686f, 0.168f, 0f, 0f,
+                        0.272f, 0.534f, 0.131f, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                tintColor = Color.rgb(145, 85, 35)
+                tintAlpha = 0.22f
+            }
+
+            "Vintage" -> {
+                matrix.set(
+                    floatArrayOf(
+                        0.90f, 0.25f, 0.08f, 0f, 8f,
+                        0.12f, 0.82f, 0.08f, 0f, 5f,
+                        0.06f, 0.18f, 0.68f, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                tintColor = Color.rgb(160, 105, 55)
+                tintAlpha = 0.18f
+            }
+
+            "Cool" -> {
+                matrix.set(
+                    floatArrayOf(
+                        0.92f, 0f, 0f, 0f, 0f,
+                        0f, 1.00f, 0f, 0f, 0f,
+                        0f, 0f, 1.18f, 0f, 8f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                tintColor = Color.rgb(40, 105, 220)
+                tintAlpha = 0.16f
+            }
+
+            "Warm" -> {
+                matrix.set(
+                    floatArrayOf(
+                        1.15f, 0f, 0f, 0f, 8f,
+                        0f, 1.03f, 0f, 0f, 2f,
+                        0f, 0f, 0.86f, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                tintColor = Color.rgb(255, 145, 45)
+                tintAlpha = 0.15f
+            }
+
+            "Red Tint" -> {
+                matrix.setSaturation(0.85f)
+                tintColor = Color.RED
+                tintAlpha = 0.28f
+            }
+        }
+
+        if (::imageView.isInitialized && imageView.visibility == View.VISIBLE) {
+            imageView.colorFilter = ColorMatrixColorFilter(matrix)
+        } else if (::imageView.isInitialized) {
+            imageView.colorFilter = null
+        }
+
+        if (effectOverlay == null) {
+            effectOverlay = View(this).apply {
+                isClickable = false
+                isFocusable = false
+            }
+
+            previewFrame.addView(
+                effectOverlay,
+                FrameLayout.LayoutParams(-1, -1)
+            )
+        }
+
+        effectOverlay?.apply {
+            setBackgroundColor(tintColor)
+            alpha = tintAlpha
+            visibility = if (tintAlpha > 0f) View.VISIBLE else View.GONE
+        }
+    }    private fun releaseVideoPlayer() {
         videoPrepared = false
         try {
             videoPlayer?.setOnPreparedListener(null)
@@ -1332,6 +1744,7 @@ class MainActivity : Activity() {
         releaseVisualizer()
         releaseVideoPlayer()
         removeTextOverlay()
+        removeEffectOverlay()
 
         imageView.setImageURI(null)
         imageView.scaleX = 1f
@@ -1408,6 +1821,7 @@ class MainActivity : Activity() {
                         }
                     } else {
                         updateTextOverlay(selectedClipIndex, 0L)
+                        updateEffectOverlay(selectedClipIndex, 0L, true)
                     }
                 }
 
@@ -1462,6 +1876,7 @@ class MainActivity : Activity() {
 
             waveformView.clearWaveform()
             updateTextOverlay(selectedClipIndex, 0L)
+            updateEffectOverlay(selectedClipIndex, 0L, true)
         }
     }
 
@@ -1608,6 +2023,7 @@ class MainActivity : Activity() {
 
             applyPhotoMotion(0f)
             updateTextOverlay(selectedClipIndex, 0L)
+            updateEffectOverlay(selectedClipIndex, 0L, true)
 
             handler.postDelayed(
                 photoAdvanceRunnable,
@@ -1827,8 +2243,14 @@ class MainActivity : Activity() {
             partLabel = "Part 2"
         )
 
-        // Move captions belonging to later scenes one position forward.
+        // Shift captions and effects belonging to later scenes.
         textClips.forEach { item ->
+            if (item.sceneIndex > originalIndex) {
+                item.sceneIndex++
+            }
+        }
+
+        effectClips.forEach { item ->
             if (item.sceneIndex > originalIndex) {
                 item.sceneIndex++
             }
@@ -1867,11 +2289,41 @@ class MainActivity : Activity() {
             }
         }
 
+        // Keep effects on the correct half of the split scene.
+        val effectsOnScene = effectClips.filter {
+            it.sceneIndex == originalIndex
+        }.toList()
+
+        effectsOnScene.forEach { item ->
+            val effectEnd = item.startMs + item.durationMs
+
+            if (item.startMs >= firstLength) {
+                item.sceneIndex = originalIndex + 1
+                item.startMs -= firstLength
+            } else if (effectEnd > firstLength) {
+                val secondPartDuration = effectEnd - firstLength
+                val firstPartDuration = firstLength - item.startMs
+
+                item.durationMs = firstPartDuration.coerceAtLeast(500L)
+
+                effectClips.add(
+                    EffectClip(
+                        name = item.name,
+                        sceneIndex = originalIndex + 1,
+                        startMs = 0L,
+                        durationMs = secondPartDuration.coerceAtLeast(500L)
+                    )
+                )
+            }
+        }
+
         clips.removeAt(originalIndex)
         clips.add(originalIndex, second)
         clips.add(originalIndex, first)
 
         selectedClipIndex = originalIndex
+        selectedTextClipIndex = -1
+        selectedEffectClipIndex = -1
         renderTimeline()
         displaySelectedClip()
         toast("Clip split into two parts")
@@ -1892,14 +2344,26 @@ class MainActivity : Activity() {
             it.sceneIndex == deletedIndex
         }
 
+        effectClips.removeAll {
+            it.sceneIndex == deletedIndex
+        }
+
         textClips.forEach { item ->
             if (item.sceneIndex > deletedIndex) {
                 item.sceneIndex--
             }
         }
 
+        effectClips.forEach { item ->
+            if (item.sceneIndex > deletedIndex) {
+                item.sceneIndex--
+            }
+        }
+
         selectedTextClipIndex = -1
+        selectedEffectClipIndex = -1
         removeTextOverlay()
+        removeEffectOverlay()
 
         selectedClipIndex =
             if (clips.isEmpty()) -1
@@ -1975,9 +2439,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             toast("Video playback error")
         }
-    }
-
-    private fun showMusic(uri: Uri) {
+    }    private fun showMusic(uri: Uri) {
         try {
             stopProjectPlayback(true)
             releaseVisualizer()
@@ -2356,6 +2818,7 @@ class MainActivity : Activity() {
         releaseVisualizer()
         releaseVideoPlayer()
         removeTextOverlay()
+        removeEffectOverlay()
 
         try {
             musicPlayer?.release()
