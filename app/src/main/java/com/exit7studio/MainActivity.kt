@@ -1,3 +1,4 @@
+
 package com.exit7studio
 
 import android.Manifest
@@ -104,7 +105,6 @@ class MainActivity : Activity() {
         "Orange" to Color.rgb(255, 165, 0)
     )
 
-    // Effects editing data.
     data class EffectClip(
         var name: String,
         var sceneIndex: Int,
@@ -270,6 +270,26 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
+
+    // Creates readable numeric fields for the editing dialogs.
+    private fun createNumberInput(
+        value: String,
+        hintText: String
+    ): EditText {
+        return EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = hintText
+            setText(value)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            textSize = 16f
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.rgb(45, 45, 45))
+            minHeight = dp(50)
+            isSingleLine = true
+        }
+    }
 
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
@@ -1080,7 +1100,8 @@ class MainActivity : Activity() {
                 else -> true
             }
         }
-    }    // Opens the text editor for a new caption or an existing caption.
+    }
+
     private fun showTextEditor(editIndex: Int) {
         if (selectedClipIndex !in clips.indices) {
             toast("Select a photo or video first")
@@ -1130,42 +1151,39 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, dp(90))
         )
 
-        val startInput = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "Start time in seconds"
-            setText(
-                ((existing?.startMs ?: 0L) / 1000L).toString()
-            )
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-        }
+        val startInput = createNumberInput(
+            ((existing?.startMs ?: 0L) / 1000L).toString(),
+            "Start time in seconds"
+        )
 
         layout.addView(editorLabel("START TIME (SECONDS)"))
-        layout.addView(startInput)
+        layout.addView(
+            startInput,
+            LinearLayout.LayoutParams(-1, dp(50))
+        )
 
-        val durationInput = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "Duration in seconds"
-            val defaultDuration = existing?.durationMs
-                ?: sceneLength
-            setText((defaultDuration / 1000L).coerceAtLeast(1L).toString())
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-        }
+        val durationInput = createNumberInput(
+            ((existing?.durationMs ?: sceneLength) / 1000L)
+                .coerceAtLeast(1L).toString(),
+            "Duration in seconds"
+        )
 
         layout.addView(editorLabel("DURATION (SECONDS)"))
-        layout.addView(durationInput)
+        layout.addView(
+            durationInput,
+            LinearLayout.LayoutParams(-1, dp(50))
+        )
 
-        val sizeInput = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "Text size"
-            setText((existing?.size ?: 28f).toInt().toString())
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-        }
+        val sizeInput = createNumberInput(
+            (existing?.size ?: 28f).toInt().toString(),
+            "Text size"
+        )
 
         layout.addView(editorLabel("TEXT SIZE"))
-        layout.addView(sizeInput)
+        layout.addView(
+            sizeInput,
+            LinearLayout.LayoutParams(-1, dp(50))
+        )
 
         val colorSpinner = Spinner(this)
         val colorNames = textColors.map { it.first }
@@ -1298,7 +1316,6 @@ class MainActivity : Activity() {
         activeTextClipIndex = -1
     }
 
-    // Displays a caption only during its assigned scene and time range.
     private fun updateTextOverlay(
         sceneIndex: Int,
         sceneTimeMs: Long,
@@ -1378,7 +1395,6 @@ class MainActivity : Activity() {
             .coerceIn(0f, (frameHeight - overlay.height).coerceAtLeast(0f))
     }
 
-    // Drag the caption around the preview to choose its position.
     private fun installTextDrag(
         overlay: TextView,
         item: TextClip
@@ -1432,7 +1448,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // Opens the Effects editor for a new effect or an existing effect.
     private fun showEffectEditor(editIndex: Int) {
         if (selectedClipIndex !in clips.indices) {
             toast("Select a photo or video first")
@@ -1480,30 +1495,28 @@ class MainActivity : Activity() {
         layout.addView(effectLabel("CHOOSE EFFECT"))
         layout.addView(effectSpinner)
 
-        val startInput = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "Start time in seconds"
-            setText(((existing?.startMs ?: 0L) / 1000L).toString())
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-        }
+        val startInput = createNumberInput(
+            ((existing?.startMs ?: 0L) / 1000L).toString(),
+            "Start time in seconds"
+        )
 
         layout.addView(effectLabel("START TIME (SECONDS)"))
-        layout.addView(startInput)
+        layout.addView(
+            startInput,
+            LinearLayout.LayoutParams(-1, dp(50))
+        )
 
-        val durationInput = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            hint = "Duration in seconds"
-            setText(
-                ((existing?.durationMs ?: sceneLength) / 1000L)
-                    .coerceAtLeast(1L).toString()
-            )
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-        }
+        val durationInput = createNumberInput(
+            ((existing?.durationMs ?: sceneLength) / 1000L)
+                .coerceAtLeast(1L).toString(),
+            "Duration in seconds"
+        )
 
         layout.addView(effectLabel("DURATION (SECONDS)"))
-        layout.addView(durationInput)
+        layout.addView(
+            durationInput,
+            LinearLayout.LayoutParams(-1, dp(50))
+        )
 
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (editing) "EDIT EFFECT" else "ADD EFFECT")
@@ -1608,7 +1621,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // Applies an effect only during its assigned scene and time range.
     private fun updateEffectOverlay(
         sceneIndex: Int,
         sceneTimeMs: Long,
@@ -1727,7 +1739,9 @@ class MainActivity : Activity() {
             alpha = tintAlpha
             visibility = if (tintAlpha > 0f) View.VISIBLE else View.GONE
         }
-    }    private fun releaseVideoPlayer() {
+    }
+
+    private fun releaseVideoPlayer() {
         videoPrepared = false
         try {
             videoPlayer?.setOnPreparedListener(null)
@@ -2243,7 +2257,6 @@ class MainActivity : Activity() {
             partLabel = "Part 2"
         )
 
-        // Shift captions and effects belonging to later scenes.
         textClips.forEach { item ->
             if (item.sceneIndex > originalIndex) {
                 item.sceneIndex++
@@ -2256,7 +2269,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Keep captions on the correct half of the split scene.
         val captionsOnScene = textClips.filter {
             it.sceneIndex == originalIndex
         }.toList()
@@ -2289,7 +2301,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Keep effects on the correct half of the split scene.
         val effectsOnScene = effectClips.filter {
             it.sceneIndex == originalIndex
         }.toList()
@@ -2439,7 +2450,9 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             toast("Video playback error")
         }
-    }    private fun showMusic(uri: Uri) {
+    }
+
+    private fun showMusic(uri: Uri) {
         try {
             stopProjectPlayback(true)
             releaseVisualizer()
