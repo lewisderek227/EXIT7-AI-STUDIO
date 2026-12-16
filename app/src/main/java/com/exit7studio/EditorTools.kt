@@ -1,10 +1,10 @@
+
 package com.exit7studio
 
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
 import android.view.View
 import android.widget.FrameLayout
 import kotlin.random.Random
@@ -32,35 +32,31 @@ class EditorTools(
     )
 
     private val effectView = EffectOverlay(context)
-    private var currentEffect = ""
 
     init {
-        effectView.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
+        preview.addView(
+            effectView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         )
-
         effectView.visibility = View.GONE
-        preview.addView(effectView)
     }
 
     fun applyEffect(name: String) {
-        currentEffect = name
         effectView.setEffect(name)
         effectView.visibility = View.VISIBLE
     }
 
     fun clearEffect() {
-        currentEffect = ""
-        effectView.visibility = View.GONE
         effectView.setEffect("")
+        effectView.visibility = View.GONE
     }
 
-    private inner class EffectOverlay(context: Context) :
-        View(context) {
+    private inner class EffectOverlay(context: Context) : View(context) {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rect = RectF()
         private var effect = ""
         private var frame = 0
 
@@ -76,10 +72,11 @@ class EditorTools(
             val w = width.toFloat()
             val h = height.toFloat()
 
-            if (w <= 0f || h <= 0f) return
+            if (w <= 0f || h <= 0f || effect.isEmpty()) return
 
             frame++
             paint.style = Paint.Style.FILL
+            paint.alpha = 255
 
             when (effect) {
 
@@ -95,8 +92,8 @@ class EditorTools(
 
                 "Glitch" -> {
                     repeat(7) {
-                        val y = Random.nextFloat() * h
                         val x = Random.nextFloat() * w
+                        val y = Random.nextFloat() * h
 
                         paint.color = Color.argb(
                             100,
@@ -108,15 +105,15 @@ class EditorTools(
                         canvas.drawRect(
                             x,
                             y,
-                            (x + Random.nextInt(15, 90)).coerceAtMost(w),
-                            (y + Random.nextInt(2, 9)).coerceAtMost(h),
+                            (x + 70f).coerceAtMost(w),
+                            (y + 6f).coerceAtMost(h),
                             paint
                         )
                     }
                 }
 
                 "RGB Flash" -> {
-                    val colors = listOf(
+                    val colors = intArrayOf(
                         Color.RED,
                         Color.BLUE,
                         Color.GREEN
@@ -129,9 +126,6 @@ class EditorTools(
 
                 "Film Grain" -> {
                     repeat(250) {
-                        val x = Random.nextFloat() * w
-                        val y = Random.nextFloat() * h
-
                         paint.color = if (Random.nextBoolean()) {
                             Color.WHITE
                         } else {
@@ -139,7 +133,13 @@ class EditorTools(
                         }
 
                         paint.alpha = Random.nextInt(15, 75)
-                        canvas.drawCircle(x, y, 1.2f, paint)
+
+                        canvas.drawCircle(
+                            Random.nextFloat() * w,
+                            Random.nextFloat() * h,
+                            1.2f,
+                            paint
+                        )
                     }
                 }
 
@@ -147,7 +147,7 @@ class EditorTools(
                     drawScanLines(canvas, w, h, 3f)
                 }
 
-                //                 "Light Leak" -> {
+                "Light Leak" -> {
                     paint.color = Color.argb(85, 255, 130, 20)
                     canvas.drawOval(
                         -w * 0.4f,
@@ -195,9 +195,12 @@ class EditorTools(
                             255
                         )
 
-                        val x = Random.nextFloat() * w
-                        val y = Random.nextFloat() * h
-                        canvas.drawCircle(x, y, 1.5f, paint)
+                        canvas.drawCircle(
+                            Random.nextFloat() * w,
+                            Random.nextFloat() * h,
+                            1.5f,
+                            paint
+                        )
                     }
                 }
 
@@ -205,8 +208,6 @@ class EditorTools(
                     repeat(35) {
                         val x = Random.nextFloat() * w
                         val y = Random.nextFloat() * h
-                        val blockWidth = Random.nextInt(5, 35).toFloat()
-                        val blockHeight = Random.nextInt(2, 12).toFloat()
 
                         paint.color = Color.argb(
                             Random.nextInt(35, 110),
@@ -218,8 +219,8 @@ class EditorTools(
                         canvas.drawRect(
                             x,
                             y,
-                            (x + blockWidth).coerceAtMost(w),
-                            (y + blockHeight).coerceAtMost(h),
+                            (x + 25f).coerceAtMost(w),
+                            (y + 7f).coerceAtMost(h),
                             paint
                         )
                     }
@@ -264,9 +265,7 @@ class EditorTools(
                 }
             }
 
-            if (effect.isNotEmpty()) {
-                postInvalidateDelayed(80)
-            }
+            postInvalidateDelayed(80)
         }
 
         private fun drawScanLines(
@@ -278,6 +277,7 @@ class EditorTools(
             paint.color = Color.argb(45, 0, 0, 0)
 
             var y = 0f
+
             while (y < h) {
                 canvas.drawRect(
                     0f,
@@ -286,6 +286,7 @@ class EditorTools(
                     (y + 1.5f).coerceAtMost(h),
                     paint
                 )
+
                 y += spacing
             }
         }
