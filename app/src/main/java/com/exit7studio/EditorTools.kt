@@ -1,4 +1,3 @@
-
 package com.exit7studio
 
 import android.content.Context
@@ -6,10 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
-import kotlin.math.sin
+import kotlin.random.Random
 
 class EditorTools(
     context: Context,
@@ -34,331 +32,261 @@ class EditorTools(
     )
 
     private val effectView = EffectOverlay(context)
+    private var currentEffect = ""
 
     init {
-        effectView.visibility = View.GONE
-
-        preview.addView(
-            effectView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+        effectView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
         )
+
+        effectView.visibility = View.GONE
+        preview.addView(effectView)
     }
 
     fun applyEffect(name: String) {
-        effectView.effectName = name
+        currentEffect = name
+        effectView.setEffect(name)
         effectView.visibility = View.VISIBLE
-        effectView.invalidate()
     }
 
     fun clearEffect() {
+        currentEffect = ""
         effectView.visibility = View.GONE
-        effectView.effectName = ""
-        effectView.invalidate()
+        effectView.setEffect("")
     }
 
-    private class EffectOverlay(context: Context) : View(context) {
-
-        var effectName = ""
+    private inner class EffectOverlay(context: Context) :
+        View(context) {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
+        private var effect = ""
+        private var frame = 0
 
-        private val density =
-            resources.displayMetrics.density
+        fun setEffect(name: String) {
+            effect = name
+            frame = 0
+            invalidate()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
-            if (width <= 0 || height <= 0) return
+            val w = width.toFloat()
+            val h = height.toFloat()
 
-            val time = SystemClock.uptimeMillis()
+            if (w <= 0f || h <= 0f) return
 
-            val pulse =
-                (sin(time / 90.0).toFloat() + 1f) / 2f
+            frame++
+            paint.style = Paint.Style.FILL
 
-            val safeWidth = width.toLong().coerceAtLeast(1L)
-            val safeHeight = height.toLong().coerceAtLeast(1L)
-
-            when (effectName) {
+            when (effect) {
 
                 "VHS" -> {
-                    paint.color = Color.argb(35, 255, 255, 255)
-                    canvas.drawColor(paint.color)
+                    paint.color = Color.argb(35, 255, 0, 0)
+                    canvas.drawRect(0f, 0f, w, h, paint)
 
-                    paint.color = Color.argb(65, 255, 0, 0)
-                    canvas.drawRect(
-                        0f,
-                        height * 0.35f,
-                        width.toFloat(),
-                        height * 0.37f,
-                        paint
-                    )
+                    paint.color = Color.argb(35, 0, 180, 255)
+                    canvas.drawRect(4f, 0f, w, h, paint)
 
-                    paint.color = Color.argb(55, 0, 180, 255)
-                    canvas.drawRect(
-                        0f,
-                        height * 0.62f,
-                        width.toFloat(),
-                        height * 0.64f,
-                        paint
-                    )
-
-                    drawScanLines(canvas, 55)
+                    drawScanLines(canvas, w, h, 5f)
                 }
 
                 "Glitch" -> {
-                    for (i in 0..7) {
+                    repeat(7) {
+                        val y = Random.nextFloat() * h
+                        val x = Random.nextFloat() * w
 
-                        val y = (
-                            (i * 97L + time / 8) % safeHeight
-                        ).toFloat()
-
-                        val offset =
-                            sin(time / 35.0 + i).toFloat() *
-                                18f * density
-
-                        paint.color = when (i % 3) {
-                            0 -> Color.argb(100, 255, 0, 60)
-                            1 -> Color.argb(100, 0, 220, 255)
-                            else -> Color.argb(65, 255, 255, 255)
-                        }
+                        paint.color = Color.argb(
+                            100,
+                            Random.nextInt(100, 256),
+                            Random.nextInt(100, 256),
+                            255
+                        )
 
                         canvas.drawRect(
-                            offset,
+                            x,
                             y,
-                            width * 0.75f + offset,
-                            y + 5f * density,
+                            (x + Random.nextInt(15, 90)).coerceAtMost(w),
+                            (y + Random.nextInt(2, 9)).coerceAtMost(h),
                             paint
                         )
                     }
                 }
 
                 "RGB Flash" -> {
-                    paint.color = Color.argb(
-                        (45 + pulse * 65).toInt(),
-                        255,
-                        0,
-                        65
+                    val colors = listOf(
+                        Color.RED,
+                        Color.BLUE,
+                        Color.GREEN
                     )
 
-                    canvas.drawRect(
-                        0f,
-                        0f,
-                        width.toFloat(),
-                        height.toFloat(),
-                        paint
-                    )
+                    paint.color = colors[frame % colors.size]
+                    paint.alpha = 45
+                    canvas.drawRect(0f, 0f, w, h, paint)
                 }
 
                 "Film Grain" -> {
-                    paint.color = Color.argb(30, 255, 255, 255)
-                    canvas.drawColor(paint.color)
+                    repeat(250) {
+                        val x = Random.nextFloat() * w
+                        val y = Random.nextFloat() * h
 
-                    for (i in 0..180) {
+                        paint.color = if (Random.nextBoolean()) {
+                            Color.WHITE
+                        } else {
+                            Color.BLACK
+                        }
 
-                        val x = (
-                            (i * 73L + time / 12) % safeWidth
-                        ).toFloat()
+                        paint.alpha = Random.nextInt(15, 75)
+                        canvas.drawCircle(x, y, 1.2f, paint)
+                    }
+                }
 
-                        val y = (
-                            (i * 137L + time / 9) % safeHeight
-                        ).toFloat()
+                "Scan Lines" -> {
+                    drawScanLines(canvas, w, h, 3f)
+                }
 
+                //                 "Light Leak" -> {
+                    paint.color = Color.argb(85, 255, 130, 20)
+                    canvas.drawOval(
+                        -w * 0.4f,
+                        -h * 0.3f,
+                        w * 0.7f,
+                        h * 1.2f,
+                        paint
+                    )
+
+                    paint.color = Color.argb(35, 255, 240, 150)
+                    canvas.drawRect(0f, 0f, w, h, paint)
+                }
+
+                "Flash" -> {
+                    paint.color = Color.argb(110, 255, 255, 255)
+                    canvas.drawRect(0f, 0f, w, h, paint)
+                }
+
+                "Strobe" -> {
+                    if (frame % 2 == 0) {
+                        paint.color = Color.argb(130, 255, 255, 255)
+                        canvas.drawRect(0f, 0f, w, h, paint)
+                    }
+                }
+
+                "Neon Glow" -> {
+                    paint.color = Color.argb(45, 0, 255, 255)
+                    canvas.drawRect(0f, 0f, w, h, paint)
+
+                    paint.color = Color.argb(35, 255, 0, 180)
+                    canvas.drawRect(5f, 0f, w, h, paint)
+                }
+
+                "Retro Film" -> {
+                    paint.color = Color.argb(55, 180, 110, 40)
+                    canvas.drawRect(0f, 0f, w, h, paint)
+
+                    drawScanLines(canvas, w, h, 7f)
+
+                    repeat(100) {
                         paint.color = Color.argb(
-                            75,
+                            Random.nextInt(15, 55),
                             255,
                             255,
                             255
                         )
 
-                        canvas.drawCircle(
-                            x,
-                            y,
-                            1.2f * density,
-                            paint
-                        )
+                        val x = Random.nextFloat() * w
+                        val y = Random.nextFloat() * h
+                        canvas.drawCircle(x, y, 1.5f, paint)
                     }
                 }
 
-                "Scan Lines" -> {
-                    drawScanLines(canvas, 75)
-                }
-
-                "Light Leak" -> {
-                    paint.color = Color.argb(
-                        (45 + pulse * 65).toInt(),
-                        255,
-                        100,
-                        20
-                    )
-
-                    canvas.drawOval(
-                        RectF(
-                            -width * 0.3f,
-                            -height * 0.2f,
-                            width * 0.65f,
-                            height * 0.9f
-                        ),
-                        paint
-                    )
-                }
-
-                "Flash" -> {
-                    paint.color = Color.argb(
-                        (pulse * 130).toInt(),
-                        255,
-                        255,
-                        255
-                    )
-
-                    canvas.drawColor(paint.color)
-                }
-
-                "Strobe" -> {
-                    val alpha =
-                        if (time / 130 % 2L == 0L) 95 else 0
-
-                    paint.color = Color.argb(
-                        alpha,
-                        255,
-                        255,
-                        255
-                    )
-
-                    canvas.drawColor(paint.color)
-                }
-
-                "Neon Glow" -> {
-                    paint.color = Color.argb(
-                        (35 + pulse * 35).toInt(),
-                        170,
-                        0,
-                        255
-                    )
-
-                    canvas.drawColor(paint.color)
-
-                    paint.color = Color.argb(65, 0, 220, 255)
-
-                    canvas.drawRect(
-                        0f,
-                        0f,
-                        width.toFloat(),
-                        4f * density,
-                        paint
-                    )
-                }
-
-                "Retro Film" -> {
-                    paint.color = Color.argb(45, 180, 105, 45)
-                    canvas.drawColor(paint.color)
-
-                    drawScanLines(canvas, 35)
-                }
-
                 "Digital Noise" -> {
-                    for (i in 0..45) {
+                    repeat(35) {
+                        val x = Random.nextFloat() * w
+                        val y = Random.nextFloat() * h
+                        val blockWidth = Random.nextInt(5, 35).toFloat()
+                        val blockHeight = Random.nextInt(2, 12).toFloat()
 
-                        val x = (
-                            (i * 83L + time / 5) % safeWidth
-                        ).toFloat()
-
-                        val y = (
-                            (i * 47L + time / 7) % safeHeight
-                        ).toFloat()
-
-                        paint.color = when (i % 3) {
-                            0 -> Color.argb(120, 255, 0, 0)
-                            1 -> Color.argb(120, 0, 255, 255)
-                            else -> Color.argb(100, 255, 255, 255)
-                        }
+                        paint.color = Color.argb(
+                            Random.nextInt(35, 110),
+                            Random.nextInt(256),
+                            Random.nextInt(256),
+                            Random.nextInt(256)
+                        )
 
                         canvas.drawRect(
                             x,
                             y,
-                            x + 12f * density,
-                            y + 3f * density,
+                            (x + blockWidth).coerceAtMost(w),
+                            (y + blockHeight).coerceAtMost(h),
                             paint
                         )
                     }
                 }
 
                 "Cyberpunk" -> {
-                    paint.color = Color.argb(55, 180, 0, 255)
-                    canvas.drawColor(paint.color)
-
                     paint.color = Color.argb(55, 0, 220, 255)
+                    canvas.drawRect(0f, 0f, w, h, paint)
 
-                    canvas.drawRect(
-                        0f,
-                        0f,
-                        width.toFloat(),
-                        4f * density,
-                        paint
-                    )
+                    paint.color = Color.argb(45, 255, 0, 170)
+                    canvas.drawRect(0f, 0f, w, h, paint)
+
+                    drawScanLines(canvas, w, h, 9f)
                 }
 
                 "Dream Light" -> {
-                    paint.color = Color.argb(
-                        (25 + pulse * 45).toInt(),
-                        255,
-                        180,
-                        220
+                    paint.color = Color.argb(45, 180, 100, 255)
+                    canvas.drawOval(
+                        -w * 0.2f,
+                        -h * 0.2f,
+                        w * 1.2f,
+                        h * 1.2f,
+                        paint
                     )
 
-                    canvas.drawColor(paint.color)
+                    paint.color = Color.argb(25, 255, 255, 255)
+                    canvas.drawRect(0f, 0f, w, h, paint)
                 }
 
                 "Color Pulse" -> {
+                    val pulse = (frame % 30) / 30f
+                    val alpha = (25 + pulse * 65).toInt()
+
                     paint.color = Color.argb(
-                        (25 + pulse * 75).toInt(),
+                        alpha,
                         255,
-                        30,
-                        90
+                        40,
+                        100
                     )
 
-                    canvas.drawColor(paint.color)
+                    canvas.drawRect(0f, 0f, w, h, paint)
                 }
             }
 
-            if (effectName in listOf(
-                    "VHS",
-                    "Glitch",
-                    "RGB Flash",
-                    "Film Grain",
-                    "Light Leak",
-                    "Flash",
-                    "Strobe",
-                    "Neon Glow",
-                    "Digital Noise",
-                    "Dream Light",
-                    "Color Pulse"
-                )
-            ) {
-                postInvalidateOnAnimation()
+            if (effect.isNotEmpty()) {
+                postInvalidateDelayed(80)
             }
         }
 
         private fun drawScanLines(
             canvas: Canvas,
-            alpha: Int
+            w: Float,
+            h: Float,
+            spacing: Float
         ) {
-            paint.color = Color.argb(alpha, 0, 0, 0)
+            paint.color = Color.argb(45, 0, 0, 0)
 
             var y = 0f
-
-            while (y < height) {
+            while (y < h) {
                 canvas.drawRect(
                     0f,
                     y,
-                    width.toFloat(),
-                    y + density,
+                    w,
+                    (y + 1.5f).coerceAtMost(h),
                     paint
                 )
-
-                y += 4f * density
+                y += spacing
             }
         }
     }
