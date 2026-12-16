@@ -71,6 +71,16 @@ class MainActivity : Activity() {
     private var photoClipDeadlineMs = 0L
     private var photoClipRemainingMs = 0L
 
+    private val photoAdvanceRunnable = Runnable {
+        if (projectPlaybackActive &&
+            !projectPlaybackPaused &&
+            selectedClipIndex in clips.indices &&
+            !clips[selectedClipIndex].isVideo
+        ) {
+            advanceProjectClip()
+        }
+    }
+
     companion object {
         private const val AUDIO_PERMISSION_REQUEST = 200
     }
@@ -124,7 +134,8 @@ class MainActivity : Activity() {
                         val remaining =
                             (photoClipDeadlineMs - now).coerceAtLeast(0L)
 
-                        val elapsed = (total - remaining).coerceIn(0L, total)
+                        val elapsed =
+                            (total - remaining).coerceIn(0L, total)
 
                         val progress =
                             (elapsed * 1000L / total)
@@ -134,12 +145,6 @@ class MainActivity : Activity() {
 
                         positionLabel.text =
                             "Photo clip: ${remaining / 1000L}s remaining"
-
-                        if (photoClipDeadlineMs > 0L &&
-                            now >= photoClipDeadlineMs
-                        ) {
-                            advanceProjectClip()
-                        }
                     }
                 }
 
@@ -684,13 +689,20 @@ class MainActivity : Activity() {
             )
 
             val clipName = TextView(this).apply {
-                text = if (clip.partLabel.isNotEmpty()) {
+                val type = if (clip.isVideo) "VIDEO" else "PHOTO"
+                val seconds =
+                    ((clip.trimEndMs - clip.trimStartMs) / 1000L)
+                        .coerceAtLeast(1L)
+
+                val name = if (clip.partLabel.isNotEmpty()) {
                     clip.partLabel
                 } else {
                     clip.name
                 }
 
-                textSize = 10f
+                text = "$type • ${seconds}s • $name"
+
+                textSize = 9f
                 setTextColor(whiteColor)
                 gravity = Gravity.CENTER
                 maxLines = 1
@@ -859,21 +871,6 @@ class MainActivity : Activity() {
             positionLabel.text = "Photo clip: 5 seconds"
 
             waveformView.clearWaveform()
-
-            if (projectPlaybackActive && !projectPlaybackPaused) {
-                photoClipRemainingMs =
-                    (clip.trimEndMs - clip.trimStartMs)
-                        .coerceAtLeast(1000L)
-
-                photoClipDeadlineMs =
-                    SystemClock.uptimeMillis() + photoClipRemainingMs
-
-                musicPlayer?.let {
-                    if (it.isPlaying) {
-                        requestAudioPermissionAndStartVisualizer(it)
-                    }
-                }
-            }
         }
     }
 
@@ -906,6 +903,8 @@ class MainActivity : Activity() {
             toast("Music is still loading")
             return
         }
+
+        handler.removeCallbacks(photoAdvanceRunnable)
 
         projectPlaybackActive = true
         projectPlaybackPaused = false
@@ -944,6 +943,10 @@ class MainActivity : Activity() {
 
         projectAdvanceInProgress = false
 
+        handler.removeCallbacks(photoAdvanceRunnable)
+        photoClipDeadlineMs = 0L
+        photoClipRemainingMs = 0L
+
         val clip = clips[selectedClipIndex]
 
         renderVideoTrack()
@@ -957,8 +960,16 @@ class MainActivity : Activity() {
             photoClipDeadlineMs =
                 SystemClock.uptimeMillis() + photoClipRemainingMs
 
+            handler.postDelayed(
+                photoAdvanceRunnable,
+                photoClipRemainingMs
+            )
+
             projectPlayButton.text = "PAUSE PROJECT"
             videoPlayButton.text = "PHOTO CLIP"
+
+            positionLabel.text =
+                "Photo clip: ${photoClipRemainingMs / 1000L}s remaining"
         }
     }
 
@@ -969,6 +980,8 @@ class MainActivity : Activity() {
         ) return
 
         projectAdvanceInProgress = true
+
+        handler.removeCallbacks(photoAdvanceRunnable)
 
         photoClipDeadlineMs = 0L
         photoClipRemainingMs = 0L
@@ -985,6 +998,8 @@ class MainActivity : Activity() {
     }
 
     private fun finishProjectPlayback() {
+        handler.removeCallbacks(photoAdvanceRunnable)
+
         projectPlaybackActive = false
         projectPlaybackPaused = false
         projectAdvanceInProgress = false
@@ -1011,6 +1026,8 @@ class MainActivity : Activity() {
     }
 
     private fun stopProjectPlayback(stopMusic: Boolean) {
+        handler.removeCallbacks(photoAdvanceRunnable)
+
         projectPlaybackActive = false
         projectPlaybackPaused = false
         projectAdvanceInProgress = false
@@ -1045,8 +1062,11 @@ class MainActivity : Activity() {
     }
 
     private fun toggleProjectPlayback() {
+
         if (projectPlaybackActive && !projectPlaybackPaused) {
             projectPlaybackPaused = true
+
+            handler.removeCallbacks(photoAdvanceRunnable)
 
             if (selectedClipIndex in clips.indices) {
                 val clip = clips[selectedClipIndex]
@@ -1110,9 +1130,18 @@ class MainActivity : Activity() {
                         }
                     }
                 } else {
+                    photoClipRemainingMs =
+                        photoClipRemainingMs.coerceAtLeast(1L)
+
                     photoClipDeadlineMs =
                         SystemClock.uptimeMillis() +
-                            photoClipRemainingMs.coerceAtLeast(1L)
+                            photoClipRemainingMs
+
+                    handler.removeCallbacks(photoAdvanceRunnable)
+                    handler.postDelayed(
+                        photoAdvanceRunnable,
+                        photoClipRemainingMs
+                    )
                 }
             }
 
@@ -1445,6 +1474,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(playbackUpdater)
+        handler.removeCallbacks(photoAdvanceRunnable)
 
         projectPlaybackActive = false
         projectPlaybackPaused = false
