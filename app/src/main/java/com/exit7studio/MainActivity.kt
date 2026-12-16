@@ -49,12 +49,18 @@ class MainActivity : Activity() {
     private lateinit var projectPlayButton: Button
     private lateinit var playbackBar: SeekBar
     private lateinit var positionLabel: TextView
+    private lateinit var musicInfo: TextView
 
     private var videoPlayer: MediaPlayer? = null
     private var musicPlayer: MediaPlayer? = null
 
     private var musicPrepared = false
     private var videoPrepared = false
+
+    // Music duration and non-destructive trim range.
+    private var musicDurationMs = 0L
+    private var musicTrimStartMs = 0L
+    private var musicTrimEndMs = 0L
 
     private var visualizer: Visualizer? = null
     private var pendingVisualizerPlayer: MediaPlayer? = null
@@ -89,7 +95,7 @@ class MainActivity : Activity() {
         val name: String,
         val uri: Uri,
         val isVideo: Boolean,
-        val durationMs: Long,
+        var durationMs: Long,
         var trimStartMs: Long = 0L,
         var trimEndMs: Long = durationMs,
         var partLabel: String = ""
@@ -97,6 +103,10 @@ class MainActivity : Activity() {
 
     private val playbackUpdater = object : Runnable {
         override fun run() {
+
+            // Enforce the music trim endpoint during both project
+            // playback and standalone music playback.
+            enforceMusicTrimEnd()
 
             if (projectPlaybackActive && !projectPlaybackPaused) {
 
@@ -341,6 +351,16 @@ class MainActivity : Activity() {
             { adjustTrim(0L, 1000L) }
         )
 
+        root.addView(sectionTitle("PHOTO DURATION"))
+
+        addButtonRow(
+            root,
+            "PHOTO -1 SEC",
+            "PHOTO +1 SEC",
+            { adjustPhotoDuration(-1000L) },
+            { adjustPhotoDuration(1000L) }
+        )
+
         root.addView(sectionTitle("VIDEO PLAYBACK"))
 
         videoPlayButton = makeButton("PLAY VIDEO")
@@ -426,6 +446,41 @@ class MainActivity : Activity() {
         root.addView(
             audioTrack,
             LinearLayout.LayoutParams(-1, dp(65))
+        )
+
+        musicInfo = TextView(this).apply {
+            text = "No music loaded"
+            textSize = 13f
+            setTextColor(whiteColor)
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+        }
+
+        root.addView(musicInfo)
+
+        root.addView(sectionTitle("MUSIC TRIMMING"))
+
+        addButtonRow(
+            root,
+            "MUSIC START -1",
+            "MUSIC START +1",
+            { adjustMusicTrim(-1000L, 0L) },
+            { adjustMusicTrim(1000L, 0L) }
+        )
+
+        addButtonRow(
+            root,
+            "MUSIC END -1",
+            "MUSIC END +1",
+            { adjustMusicTrim(0L, -1000L) },
+            { adjustMusicTrim(0L, 1000L) }
+        )
+
+        addButtonRow(
+            root,
+            "FIT PHOTOS TO MUSIC",
+            "FIT MUSIC TO PHOTOS",
+            { fitPhotosToMusic() },
+            { fitMusicToPhotos() }
         )
 
         root.addView(sectionTitle("LIVE AUDIO WAVEFORM"))
@@ -877,7 +932,8 @@ class MainActivity : Activity() {
             }
 
             videoPlayButton.text = "PHOTO CLIP"
-            positionLabel.text = "Photo clip: 5 seconds"
+            positionLabel.text =
+                "Photo clip: ${(clip.trimEndMs - clip.trimStartMs) / 1000L} seconds"
 
             waveformView.clearWaveform()
         }
@@ -907,7 +963,6 @@ class MainActivity : Activity() {
         when (selectedClipIndex % 3) {
 
             0 -> {
-                // Slow zoom in
                 val scale = 1f + (0.16f * p)
 
                 imageView.scaleX = scale
@@ -917,7 +972,6 @@ class MainActivity : Activity() {
             }
 
             1 -> {
-                // Slow zoom out
                 val scale = 1.16f - (0.16f * p)
 
                 imageView.scaleX = scale
@@ -927,7 +981,6 @@ class MainActivity : Activity() {
             }
 
             else -> {
-                // Gentle camera pan
                 imageView.scaleX = 1.12f
                 imageView.scaleY = 1.12f
 
@@ -938,6 +991,38 @@ class MainActivity : Activity() {
                     (0.5f - p) * imageView.height * 0.04f
             }
         }
+    }
+
+    // Change the length of the selected photo.
+    private fun adjustPhotoDuration(changeMs: Long) {
+        if (selectedClipIndex !in clips.indices) {
+            toast("Select a photo first")
+            return
+        }
+
+        val clip = clips[selectedClipIndex]
+
+        if (clip.isVideo) {
+            toast("Select a photo to change photo duration")
+            return
+        }
+
+        stopProjectPlayback(true)
+
+        val currentLength =
+            (clip.trimEndMs - clip.trimStartMs).coerceAtLeast(1000L)
+
+        val newLength =
+            (currentLength + changeMs).coerceAtLeast(1000L)
+
+        clip.durationMs = newLength
+        clip.trimStartMs = 0L
+        clip.trimEndMs = newLength
+
+        renderVideoTrack()
+        displaySelectedClip()
+
+        toast("Photo duration set to ${newLength / 1000L} seconds")
     }
 
     private fun startProjectPlayback() {
@@ -969,9 +1054,18 @@ class MainActivity : Activity() {
                     music.pause()
                 }
 
-                music.seekTo(0)
-                music.start()
-                musicPlayButton.text = "PAUSE MUSIC"
+                val startAt = musicTrimStartMs
+                    .coerceIn(0L, musicTrimEndMs)
+
+                music.seekTo(startAt.toInt())
+
+                if (startAt < musicTrimEndMs) {
+                    music.start()
+                    musicPlayButton.text = "PAUSE MUSIC"
+                    requestAudioPermissionAndStartVisualizer(music)
+                } else {
+                    musicPlayButton.text = "PLAY MUSIC"
+                }
             } catch (_: Exception) {
                 toast("Unable to start music")
             }
@@ -1157,9 +1251,15 @@ class MainActivity : Activity() {
 
             musicPlayer?.let {
                 try {
-                    if (musicPrepared && !it.isPlaying) {
+                    if (musicPrepared &&
+                        it.currentPosition.toLong() < musicTrimEndMs &&
+                        !it.isPlaying
+                    ) {
                         it.start()
                         musicPlayButton.text = "PAUSE MUSIC"
+                        requestAudioPermissionAndStartVisualizer(it)
+                    } else {
+                        musicPlayButton.text = "PLAY MUSIC"
                     }
                 } catch (_: Exception) {
                 }
@@ -1344,6 +1444,9 @@ class MainActivity : Activity() {
             musicPlayer = null
 
             musicPrepared = false
+            musicDurationMs = 0L
+            musicTrimStartMs = 0L
+            musicTrimEndMs = 0L
 
             waveformView.clearWaveform()
             audioTrack.removeAllViews()
@@ -1360,16 +1463,34 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(dp(200), dp(45))
             )
 
+            musicInfo.text = "Loading music..."
+
             musicPlayer = MediaPlayer().apply {
                 setDataSource(this@MainActivity, uri)
 
                 setOnPreparedListener { player ->
                     musicPrepared = true
-                    player.start()
 
-                    musicPlayButton.text = "PAUSE MUSIC"
+                    musicDurationMs = player.duration
+                        .toLong()
+                        .coerceAtLeast(1000L)
 
-                    requestAudioPermissionAndStartVisualizer(player)
+                    musicTrimStartMs = 0L
+                    musicTrimEndMs = musicDurationMs
+
+                    updateMusicInfo()
+
+                    try {
+                        player.seekTo(musicTrimStartMs.toInt())
+                        player.start()
+
+                        musicPlayButton.text = "PAUSE MUSIC"
+
+                        requestAudioPermissionAndStartVisualizer(player)
+                    } catch (_: Exception) {
+                        toast("Unable to start music")
+                        musicPlayButton.text = "PLAY MUSIC"
+                    }
                 }
 
                 setOnCompletionListener {
@@ -1396,6 +1517,187 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateMusicInfo() {
+        if (!::musicInfo.isInitialized) return
+
+        musicInfo.text =
+            "Music range: ${musicTrimStartMs / 1000L}s - " +
+            "${musicTrimEndMs / 1000L}s " +
+            "(Total: ${musicDurationMs / 1000L}s)"
+    }
+
+    // Move the music start and end points in one-second steps.
+    private fun adjustMusicTrim(
+        startChange: Long,
+        endChange: Long
+    ) {
+        if (!musicPrepared || musicDurationMs <= 0L) {
+            toast("Load music first")
+            return
+        }
+
+        stopProjectPlayback(true)
+
+        val minimumRange = 1000L
+
+        if (startChange != 0L) {
+            musicTrimStartMs =
+                (musicTrimStartMs + startChange)
+                    .coerceIn(0L, musicTrimEndMs - minimumRange)
+        }
+
+        if (endChange != 0L) {
+            musicTrimEndMs =
+                (musicTrimEndMs + endChange)
+                    .coerceIn(
+                        musicTrimStartMs + minimumRange,
+                        musicDurationMs
+                    )
+        }
+
+        try {
+            val player = musicPlayer
+
+            if (player != null) {
+                val current = player.currentPosition.toLong()
+
+                if (current < musicTrimStartMs ||
+                    current >= musicTrimEndMs
+                ) {
+                    player.seekTo(musicTrimStartMs.toInt())
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        updateMusicInfo()
+        musicPlayButton.text = "PLAY MUSIC"
+
+        toast("Music trim updated")
+    }
+
+    // Stop music automatically when it reaches its selected end point.
+    private fun enforceMusicTrimEnd() {
+        val player = musicPlayer ?: return
+
+        if (!musicPrepared) return
+
+        try {
+            if (player.isPlaying &&
+                player.currentPosition.toLong() >= musicTrimEndMs
+            ) {
+                player.pause()
+                player.seekTo(musicTrimEndMs.toInt())
+                musicPlayButton.text = "PLAY MUSIC"
+                waveformView.clearWaveform()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // Distribute the available music time evenly across photo clips.
+    // Video clips keep their existing trimmed durations.
+    private fun fitPhotosToMusic() {
+        if (!musicPrepared || musicDurationMs <= 0L) {
+            toast("Load music first")
+            return
+        }
+
+        val photoClips = clips.filter { !it.isVideo }
+
+        if (photoClips.isEmpty()) {
+            toast("Add at least one photo first")
+            return
+        }
+
+        stopProjectPlayback(true)
+
+        val videoTime = clips
+            .filter { it.isVideo }
+            .sumOf {
+                (it.trimEndMs - it.trimStartMs).coerceAtLeast(0L)
+            }
+
+        val availableMusicTime =
+            (musicTrimEndMs - musicTrimStartMs).coerceAtLeast(0L)
+
+        val availablePhotoTime =
+            availableMusicTime - videoTime
+
+        if (availablePhotoTime < photoClips.size * 1000L) {
+            toast("Not enough music time. Shorten videos or trim music.")
+            return
+        }
+
+        val eachPhotoTime =
+            availablePhotoTime / photoClips.size
+
+        var remainder =
+            availablePhotoTime % photoClips.size
+
+        photoClips.forEach { clip ->
+            val extra = if (remainder > 0L) {
+                remainder--
+                1L
+            } else {
+                0L
+            }
+
+            val newDuration = eachPhotoTime + extra
+
+            clip.durationMs = newDuration
+            clip.trimStartMs = 0L
+            clip.trimEndMs = newDuration
+        }
+
+        renderVideoTrack()
+        displaySelectedClip()
+
+        toast("Photos fitted to the available music time")
+    }
+
+    // Set the music end point to the total visual project duration,
+    // without stretching or looping the audio.
+    private fun fitMusicToPhotos() {
+        if (!musicPrepared || musicDurationMs <= 0L) {
+            toast("Load music first")
+            return
+        }
+
+        if (clips.isEmpty()) {
+            toast("Add photos or videos first")
+            return
+        }
+
+        stopProjectPlayback(true)
+
+        val projectDuration = clips.sumOf {
+            (it.trimEndMs - it.trimStartMs).coerceAtLeast(0L)
+        }
+
+        if (projectDuration < 1000L) {
+            toast("Project must be at least one second long")
+            return
+        }
+
+        musicTrimStartMs = 0L
+        musicTrimEndMs = minOf(musicDurationMs, projectDuration)
+
+        try {
+            musicPlayer?.seekTo(0)
+        } catch (_: Exception) {
+        }
+
+        updateMusicInfo()
+        musicPlayButton.text = "PLAY MUSIC"
+
+        if (projectDuration > musicDurationMs) {
+            toast("Music is shorter than the project. It will end first.")
+        } else {
+            toast("Music fitted to the project duration")
+        }
+    }
+
     private fun toggleMusic() {
         val player = musicPlayer ?: return
 
@@ -1414,6 +1716,14 @@ class MainActivity : Activity() {
                 player.pause()
                 musicPlayButton.text = "PLAY MUSIC"
             } else {
+                val current = player.currentPosition.toLong()
+
+                if (current < musicTrimStartMs ||
+                    current >= musicTrimEndMs
+                ) {
+                    player.seekTo(musicTrimStartMs.toInt())
+                }
+
                 player.start()
                 musicPlayButton.text = "PAUSE MUSIC"
 
